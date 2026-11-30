@@ -140,6 +140,7 @@ pub fn apps() -> std::sync::Arc<Apps> {
             apps
         }
         None => {
+            let _busy = crate::watchdog::scope("read installed apps");
             let apps = std::sync::Arc::new(read_apps());
             *APPS.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), apps.clone()));
             apps
@@ -158,7 +159,16 @@ pub fn read_apps_soon() {
         return;
     }
     let spawned = std::thread::Builder::new().name("read-apps".into()).spawn(|| {
+        let started = std::time::Instant::now();
         let apps = std::sync::Arc::new(read_apps());
+        let first = APPS.lock().unwrap_or_else(|e| e.into_inner()).is_none();
+        let (count, ms) = (apps.ids.len(), started.elapsed().as_millis() as u64);
+        // The first reading's time tells how busy the disk was at login.
+        if first || ms >= 1000 {
+            tracing::info!(apps = count, ms, "installed apps read");
+        } else {
+            tracing::debug!(apps = count, ms, "installed apps read");
+        }
         *APPS.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), apps));
         READING.store(false, Ordering::Release);
     });

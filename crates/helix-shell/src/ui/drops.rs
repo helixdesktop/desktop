@@ -80,20 +80,24 @@ impl Ui {
 
 impl DataDeviceHandler for Ui {
     fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice, _: f64, _: f64, _: &wl_surface::WlSurface) {
+        let _busy = crate::watchdog::scope("wl_data_device.enter");
         self.update_drop(device);
     }
 
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {
+        let _busy = crate::watchdog::scope("wl_data_device.leave");
         self.drop_at = None;
     }
 
     fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice, _: f64, _: f64) {
+        let _busy = crate::watchdog::scope("wl_data_device.motion");
         self.update_drop(device);
     }
 
     fn selection(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataDevice) {}
 
     fn drop_performed(&mut self, _: &Connection, _: &QueueHandle<Self>, device: &WlDataDevice) {
+        let _busy = crate::watchdog::scope("wl_data_device.drop_performed");
         let offer = self.data_device.as_ref().filter(|d| d.inner() == device).and_then(|d| d.data().drag_offer());
         match (offer, self.drop_at.take()) {
             (Some(offer), Some(target)) => self.take_drop(offer, target),
@@ -114,10 +118,12 @@ impl DataSourceHandler for Ui {
     fn accept_mime(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlDataSource, _: Option<String>) {}
 
     fn send_request(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource, mime: String, pipe: WritePipe) {
+        let _busy = crate::watchdog::scope("wl_data_source.send_request");
         self.clipboard_send(source, &mime, pipe);
     }
 
     fn cancelled(&mut self, _: &Connection, _: &QueueHandle<Self>, source: &WlDataSource) {
+        let _busy = crate::watchdog::scope("wl_data_source.cancelled");
         self.clipboard_cancelled(source);
     }
 

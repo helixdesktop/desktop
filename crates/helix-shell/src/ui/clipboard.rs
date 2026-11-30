@@ -397,6 +397,7 @@ impl Dispatch<helix_protocols::client::helix_clipboard_info_v1::HelixClipboardIn
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        let _busy = crate::watchdog::wayland_scope("helix_clipboard_info_v1", &event);
         use helix_protocols::client::helix_clipboard_info_v1::Event;
         match event {
             Event::Offer { mime_type } => data.types.lock().unwrap_or_else(|e| e.into_inner()).push(mime_type),

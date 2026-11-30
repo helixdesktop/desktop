@@ -81,6 +81,7 @@ impl Ui {
 
     /// Show, move or take down the surface as the items and monitors say.
     pub(super) fn desktop_icons_sync(&mut self) {
+        let _busy = crate::watchdog::scope("desktop icons sync");
         let output = self.desktop_icons.items.as_ref().and(self.primary_output());
         if self.desktop_icons.view.as_ref().map(|v| &v.output) == output.as_ref() {
             self.draw_desktop_icons();

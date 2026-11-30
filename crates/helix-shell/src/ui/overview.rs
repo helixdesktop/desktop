@@ -442,6 +442,7 @@ impl Ui {
 
     /// Ask for pictures of every listed window not pictured yet.
     pub(super) fn request_shots(&mut self) {
+        let _busy = crate::watchdog::scope("request window shots");
         if self.overview.is_none() {
             return;
         }
@@ -1293,6 +1294,7 @@ mod nav_tests {
 
 impl Dispatch<HelixScreenshotFrameV1, ShotData> for Ui {
     fn event(ui: &mut Self, frame: &HelixScreenshotFrameV1, event: helix_screenshot_frame_v1::Event, data: &ShotData, _: &Connection, _: &QueueHandle<Self>) {
+        let _busy = crate::watchdog::wayland_scope("helix_screenshot_frame_v1", &event);
         match event {
             helix_screenshot_frame_v1::Event::Done { .. } => {
                 frame.destroy();

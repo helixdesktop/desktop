@@ -101,6 +101,7 @@ impl Scales {
 
 impl Dispatch<WpFractionalScaleV1, ScaleOf> for Ui {
     fn event(state: &mut Self, _: &WpFractionalScaleV1, event: wp_fractional_scale_v1::Event, data: &ScaleOf, _: &Connection, _: &QueueHandle<Self>) {
+        let _busy = crate::watchdog::wayland_scope("wp_fractional_scale_v1", &event);
         if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
             // In 120ths.
             let scale = f64::from(scale.max(1)) / 120.0;

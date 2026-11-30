@@ -374,6 +374,7 @@ impl Ui {
 
     /// Recompute what the docks show and whether they are up.
     pub(super) fn dock_update(&mut self) {
+        let _busy = crate::watchdog::scope("dock update");
         let s = self.dock.settings.clone();
         let blocked = !s.enabled || self.lock.session.is_some() || self.overview_shown() || self.launcher.is_some() || self.window_list.is_none();
         let monitors = if blocked { Vec::new() } else { self.dock_monitors() };
@@ -423,6 +424,10 @@ impl Ui {
         let shown = logic::shown(&s, overlapped, fullscreen, hovered);
         tracing::debug!(?rect, overlapped, fullscreen, hovered, shown, windows = windows.len(), items = items.len(), mode = ?s.hide_mode, "dock");
         let changed = self.dock.views[self.dock.cur].items != items || self.dock.views[self.dock.cur].icon != icon || self.dock.views[self.dock.cur].output.as_ref() != Some(&output);
+        if self.dock.views[self.dock.cur].items != items {
+            let apps: Vec<&str> = items.iter().filter_map(|i| if let Item::App { id, .. } = i { Some(id.as_str()) } else { None }).collect();
+            tracing::debug!(apps = %apps.join(" "), "dock items");
+        }
         self.dock.views[self.dock.cur].items = items;
         self.dock.views[self.dock.cur].icon = icon;
         self.dock.views[self.dock.cur].thickness = thickness;
