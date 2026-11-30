@@ -4184,6 +4184,10 @@ pub fn run(
     requests: UnboundedSender<UiRequest>,
     auth: Arc<dyn Authenticator>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // Work on the UI thread is timed (while it runs, the Wayland socket
+    // is not read), and code shared with workers knows it runs here
+    // (`watchdog::on_ui_thread`) from the start.
+    crate::watchdog::start();
     let conn = Connection::connect_to_env()?;
     let (globals, event_queue) = registry_queue_init(&conn)?;
     let qh: QueueHandle<Ui> = event_queue.handle();
@@ -4407,9 +4411,6 @@ pub fn run(
     let mut event_loop: EventLoop<Ui> = EventLoop::try_new()?;
     let handle = event_loop.handle();
     ui.loop_handle = Some(handle.clone());
-    // Work on the UI thread is timed: while it runs, the Wayland socket
-    // is not read.
-    crate::watchdog::start();
     handle
         .insert_source(WaylandSource::new(conn, event_queue), |_, queue, ui| {
             let _busy = crate::watchdog::scope("Wayland events");
@@ -4426,6 +4427,17 @@ pub fn run(
         .map_err(|e| format!("cannot watch launches: {e}"))?;
     let ping = std::sync::Mutex::new(ping);
     crate::starting::on_start(move || ping.lock().unwrap_or_else(|e| e.into_inner()).ping());
+    // The installed apps are read on a worker, never waited for here
+    // (helixdesktop/desktop#309): what shows them follows each new reading.
+    let (ping, pinged) = smithay_client_toolkit::reexports::calloop::ping::make_ping().map_err(|e| format!("cannot make the apps ping: {e}"))?;
+    handle
+        .insert_source(pinged, |_, _, ui| {
+            let _busy = crate::watchdog::scope("installed apps read");
+            ui.installed_apps_read();
+        })
+        .map_err(|e| format!("cannot watch the installed apps: {e}"))?;
+    let ping = std::sync::Mutex::new(ping);
+    crate::icons::on_read(move || ping.lock().unwrap_or_else(|e| e.into_inner()).ping());
     handle
         .insert_source(events, |event, _, ui| {
             if let channel::Event::Msg(event) = event {
@@ -4484,6 +4496,7 @@ impl CompositorHandler for Ui {
     fn transform_changed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: wl_output::Transform) {}
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
     fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &wl_surface::WlSurface, output: &wl_output::WlOutput) {
+        let _busy = crate::watchdog::scope("wl_surface.surface_enter");
         if let Some(view) = self.launcher.as_mut().filter(|v| v.layer.wl_surface() == surface) {
             view.output = Some(output.clone());
         }
@@ -4496,6 +4509,7 @@ impl OutputHandler for Ui {
         &mut self.output_state
     }
     fn new_output(&mut self, _: &Connection, qh: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        let _busy = crate::watchdog::scope("wl_output.new_output");
         // A monitor plugged in while locked gets its lock surface.
         if let Some(session) = self.lock.session.clone() {
             self.add_lock_surface(&session, output.clone(), qh);
@@ -4505,6 +4519,7 @@ impl OutputHandler for Ui {
         self.desktop_icons_sync();
     }
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        let _busy = crate::watchdog::scope("wl_output.update_output");
         // Monitors move: the prompt follows the primary one.
         let origin = self.output_state.info(&output).and_then(|i| i.logical_position).unwrap_or_default();
         if let Some(view) = self.lock.surfaces.iter_mut().find(|v| v.output == output) {
@@ -4519,6 +4534,7 @@ impl OutputHandler for Ui {
         self.desktop_icons_sync();
     }
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
+        let _busy = crate::watchdog::scope("wl_output.output_destroyed");
         // The prompt moves on (to the primary monitor) with what was typed.
         if self.lock.surfaces.iter().any(|v| v.output == output) {
             self.lock.surfaces.retain(|v| v.output != output);
@@ -4535,6 +4551,7 @@ impl OutputHandler for Ui {
 
 impl LayerShellHandler for Ui {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        let _busy = crate::watchdog::scope("zwlr_layer_surface_v1.closed");
         if self.osd_closed(layer) {
             return;
         }
@@ -4592,6 +4609,7 @@ impl LayerShellHandler for Ui {
         configure: LayerSurfaceConfigure,
         _: u32,
     ) {
+        let _busy = crate::watchdog::scope("zwlr_layer_surface_v1.configure");
         if self.background_configured(layer, configure.new_size)
             || self.dock_configured(layer, configure.new_size)
             || self.picker_configured(layer, configure.new_size)
@@ -4671,6 +4689,7 @@ impl SeatHandler for Ui {
     }
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, capability: Capability) {
+        let _busy = crate::watchdog::scope("wl_seat.new_capability");
         if capability == Capability::Keyboard {
             self.start_ime(&seat);
         }
@@ -4705,6 +4724,7 @@ impl SeatHandler for Ui {
         }
     }
     fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, capability: Capability) {
+        let _busy = crate::watchdog::scope("wl_seat.remove_capability");
         if capability == Capability::Keyboard {
             if let Some(k) = self.keyboard.take() {
                 k.release();
@@ -4731,10 +4751,12 @@ impl SeatHandler for Ui {
 
 impl KeyboardHandler for Ui {
     fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, surface: &wl_surface::WlSurface, serial: u32, _: &[u32], _: &[Keysym]) {
+        let _busy = crate::watchdog::scope("wl_keyboard.enter");
         self.clipboard.serial = serial;
         self.desktop_icons_keyboard(surface, true);
     }
     fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, surface: &wl_surface::WlSurface, _: u32) {
+        let _busy = crate::watchdog::scope("wl_keyboard.leave");
         self.desktop_icons_keyboard(surface, false);
         // The panel or dock lost the keyboard it had after switch-panels
         // (a click on a window took it): end the keyboard mode and give
@@ -4746,6 +4768,7 @@ impl KeyboardHandler for Ui {
         }
     }
     fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, serial: u32, event: KeyEvent) {
+        let _busy = crate::watchdog::scope("wl_keyboard.press_key");
         self.clipboard.serial = serial;
         // Copy, cut and paste in the text field typed into.
         if self.field_clipboard_key(&event) {
@@ -4786,6 +4809,7 @@ impl KeyboardHandler for Ui {
         }
     }
     fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
+        let _busy = crate::watchdog::scope("wl_keyboard.repeat_key");
         if self.lock.session.is_some() {
             self.lock_key(&event);
         } else if self.notify.view.is_some() {
@@ -4803,6 +4827,7 @@ impl KeyboardHandler for Ui {
     }
     fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
     fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, modifiers: Modifiers, _: RawModifiers, _: u32) {
+        let _busy = crate::watchdog::scope("wl_keyboard.update_modifiers");
         self.ctrl_held = modifiers.ctrl;
         let caps_changed = modifiers.caps_lock != self.mods.caps_lock;
         self.mods = modifiers;
@@ -4818,6 +4843,7 @@ impl KeyboardHandler for Ui {
 
 impl PointerHandler for Ui {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
+        let _busy = crate::watchdog::scope("wl_pointer.pointer_frame");
         for event in events {
             match event.kind {
                 PointerEventKind::Enter { serial } => {
@@ -4847,6 +4873,7 @@ fn touch_as_pointer(surface: &wl_surface::WlSurface, position: (f64, f64), kind:
 /// touch point acts as the left button, others are ignored.
 impl TouchHandler for Ui {
     fn down(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, serial: u32, time: u32, surface: wl_surface::WlSurface, id: i32, position: (f64, f64)) {
+        let _busy = crate::watchdog::scope("wl_touch.down");
         if self.touch_point.is_some() {
             return;
         }
@@ -4858,6 +4885,7 @@ impl TouchHandler for Ui {
         ]);
     }
     fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, serial: u32, time: u32, id: i32) {
+        let _busy = crate::watchdog::scope("wl_touch.up");
         let Some((_, surface, position)) = self.touch_point.take_if(|(t, _, _)| *t == id) else { return };
         self.pointer_events(&[
             touch_as_pointer(&surface, position, PointerEventKind::Release { time, button: BTN_LEFT, serial }),
@@ -4865,6 +4893,7 @@ impl TouchHandler for Ui {
         ]);
     }
     fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, time: u32, id: i32, position: (f64, f64)) {
+        let _busy = crate::watchdog::scope("wl_touch.motion");
         let Some((_, surface, last)) = self.touch_point.as_mut().filter(|(t, _, _)| *t == id) else { return };
         *last = position;
         let surface = surface.clone();
@@ -4873,6 +4902,7 @@ impl TouchHandler for Ui {
     fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64, _: f64) {}
     fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64) {}
     fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {
+        let _busy = crate::watchdog::scope("wl_touch.cancel");
         // A cancelled touch is not a click: drop it without the release.
         self.touch_point = None;
         self.bg_hold = None;
@@ -5117,6 +5147,7 @@ impl smithay_client_toolkit::seat::relative_pointer::RelativePointerHandler for 
         _: &wl_pointer::WlPointer,
         event: smithay_client_toolkit::seat::relative_pointer::RelativeMotionEvent,
     ) {
+        let _busy = crate::watchdog::scope("zwp_relative_pointer_v1.relative_pointer_motion");
         self.dock_relative_motion(event.delta_unaccel, event.utime);
     }
 }
@@ -5161,6 +5192,7 @@ impl Dispatch<HelixKeybindingV1, u32> for Ui {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        let _busy = crate::watchdog::wayland_scope("helix_keybinding_v1", &event);
         let action = *action;
         match event {
             helix_keybinding_v1::Event::Bound => tracing::debug!(action, "accelerator bound"),
@@ -5193,6 +5225,7 @@ impl Dispatch<HelixKeybindingV1, u32> for Ui {
 
 impl SessionLockHandler for Ui {
     fn locked(&mut self, _: &Connection, qh: &QueueHandle<Self>, session_lock: SessionLock) {
+        let _busy = crate::watchdog::scope("ext_session_lock_v1.locked");
         // One lock surface per output.
         for output in self.output_state.outputs() {
             self.add_lock_surface(&session_lock, output, qh);
@@ -5208,6 +5241,7 @@ impl SessionLockHandler for Ui {
     }
 
     fn finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {
+        let _busy = crate::watchdog::scope("ext_session_lock_v1.finished");
         self.lock.prompt_at = None;
         // Refused by the compositor (or the lock was taken away).
         tracing::warn!("session lock finished by the compositor");
@@ -5226,6 +5260,7 @@ impl SessionLockHandler for Ui {
         configure: SessionLockSurfaceConfigure,
         _: u32,
     ) {
+        let _busy = crate::watchdog::scope("ext_session_lock_v1.configure");
         let mut views = std::mem::take(&mut self.lock.surfaces);
         if let Some(view) = views.iter_mut().find(|v| v.surface.wl_surface() == surface.wl_surface()) {
             view.width = configure.new_size.0;
@@ -5691,6 +5726,7 @@ impl Dispatch<HelixWindowListV1, ()> for Ui {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        let _busy = crate::watchdog::wayland_scope("helix_window_list_v1", &event);
         match event {
             helix_window_list_v1::Event::Window { id, app_id, title } => {
                 ui.windows.update(id, app_id, title);

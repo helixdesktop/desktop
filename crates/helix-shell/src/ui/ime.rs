@@ -313,6 +313,7 @@ impl Dispatch<ZwpInputPopupSurfaceV2, ()> for Ui {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        let _busy = crate::watchdog::wayland_scope("zwp_input_popup_surface_v2", &event);
         if let zwp_input_popup_surface_v2::Event::TextInputRectangle { x, y, width, height } = event {
             let _ = ui.requests.send(UiRequest::Ime(ImRequest::Cursor { x, y, width, height }));
         }
@@ -321,6 +322,7 @@ impl Dispatch<ZwpInputPopupSurfaceV2, ()> for Ui {
 
 impl Dispatch<ZwpInputMethodV2, ()> for Ui {
     fn event(ui: &mut Self, _: &ZwpInputMethodV2, event: zwp_input_method_v2::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        let _busy = crate::watchdog::wayland_scope("zwp_input_method_v2", &event);
         let Some(ime) = ui.ime.as_mut() else { return };
         match event {
             zwp_input_method_v2::Event::Activate => {
@@ -370,6 +372,7 @@ impl Dispatch<ZwpInputMethodKeyboardGrabV2, ()> for Ui {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        let _busy = crate::watchdog::wayland_scope("zwp_input_method_keyboard_grab_v2", &event);
         let Some(ime) = ui.ime.as_mut() else { return };
         match event {
             zwp_input_method_keyboard_grab_v2::Event::Keymap { format, fd, size } => {

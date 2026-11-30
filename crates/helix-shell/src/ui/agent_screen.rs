@@ -155,6 +155,7 @@ impl Dispatch<HelixAgentInputV1, Arc<RunData>> for Ui {
 
 impl Dispatch<HelixScreenshotFrameV1, ShotData> for Ui {
     fn event(_: &mut Self, frame: &HelixScreenshotFrameV1, event: helix_screenshot_frame_v1::Event, data: &ShotData, _: &Connection, _: &QueueHandle<Self>) {
+        let _busy = crate::watchdog::wayland_scope("helix_screenshot_frame_v1", &event);
         let result = match event {
             helix_screenshot_frame_v1::Event::Filled { count } => {
                 *data.filled.lock().unwrap_or_else(|e| e.into_inner()) = count;

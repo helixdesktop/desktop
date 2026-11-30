@@ -153,18 +153,33 @@ const DANCE_PX: f64 = 4.0;
 /// How long the dock shows for an app that turned urgent.
 const URGENT_SHOW: f64 = 2.0;
 
+/// The installed apps shown in menus; until they are read (at login, on
+/// a busy disk), the favorites are taken as installed, so the dock shows
+/// them at once rather than waiting (helixdesktop/desktop#309).
+fn installed_or(favorites: &[String]) -> Vec<String> {
+    let apps = crate::icons::apps();
+    if apps.read {
+        apps.shown.clone()
+    } else {
+        favorites.to_vec()
+    }
+}
+
 thread_local! {
     static DESKTOP_IDS: std::cell::RefCell<std::collections::HashMap<String, Option<String>>> = Default::default();
 }
 
 /// The installed desktop file id of app `id` (matching case-insensitively,
-/// or by `StartupWMClass`); remembered.
+/// or by `StartupWMClass`); remembered once the installed apps are read.
 pub(super) fn desktop_id(id: &str) -> Option<String> {
     if let Some(known) = DESKTOP_IDS.with(|c| c.borrow().get(id).cloned()) {
         return known;
     }
-    let found = find_desktop_id(id);
-    DESKTOP_IDS.with(|c| c.borrow_mut().insert(id.to_owned(), found.clone()));
+    let apps = crate::icons::apps();
+    let found = find_desktop_id(&apps, id);
+    if apps.read {
+        DESKTOP_IDS.with(|c| c.borrow_mut().insert(id.to_owned(), found.clone()));
+    }
     found
 }
 
@@ -173,16 +188,15 @@ pub(super) fn forget_desktop_ids() {
     DESKTOP_IDS.with(|c| c.borrow_mut().clear());
 }
 
-fn find_desktop_id(id: &str) -> Option<String> {
+fn find_desktop_id(apps: &crate::icons::Apps, id: &str) -> Option<String> {
     if id.is_empty() {
         return None;
     }
-    let apps = crate::icons::apps();
-    let ids = &apps.ids;
-    ids.iter()
+    apps.ids
+        .iter()
         .find(|d| d.strip_suffix(".desktop").unwrap_or(d).eq_ignore_ascii_case(id))
         .cloned()
-        .or_else(|| ids.iter().find(|d| crate::dock::desktop_key(d, "StartupWMClass").is_some_and(|c| c.eq_ignore_ascii_case(id))).cloned())
+        .or_else(|| apps.wm_classes.iter().find(|(_, class)| class.eq_ignore_ascii_case(id)).map(|(d, _)| d.clone()))
 }
 
 impl DockState {
@@ -286,7 +300,7 @@ impl Ui {
             return None;
         }
         let fm = file_manager()?;
-        if !(e.app_id.eq_ignore_ascii_case(fm) || desktop_matches(&e.app_id, fm)) {
+        if !(e.app_id.eq_ignore_ascii_case(&fm) || desktop_matches(&e.app_id, &fm)) {
             return None;
         }
         let names: Vec<&str> = self.dock.mounts.iter().map(|m| m.name.as_str()).collect();
@@ -374,6 +388,7 @@ impl Ui {
 
     /// Recompute what the docks show and whether they are up.
     pub(super) fn dock_update(&mut self) {
+        let _busy = crate::watchdog::scope("dock update");
         let s = self.dock.settings.clone();
         let blocked = !s.enabled || self.lock.session.is_some() || self.overview_shown() || self.launcher.is_some() || self.window_list.is_none();
         let monitors = if blocked { Vec::new() } else { self.dock_monitors() };
@@ -396,12 +411,13 @@ impl Ui {
     /// Update the current view, on `output` at `area`.
     fn dock_update_view(&mut self, output: wl_output::WlOutput, area: (i32, i32, i32, i32)) {
         let s = self.dock.settings.clone();
-        let installed = crate::icons::apps().shown.clone();
+        let favorites = crate::favorites::favorites();
+        let installed = installed_or(&favorites);
         let mut running: Vec<String> = self.dock_running().into_iter().map(|a| desktop_id(&a).map_or(a, |d| d.trim_end_matches(".desktop").to_owned())).collect();
         // Apps starting get an item of their own until their launch ends,
         // as they would once running (GNOME's dash shows them too).
         running.extend(crate::starting::snapshot().apps());
-        let items = logic::items(&s, &crate::favorites::favorites(), &installed, &running, self.dock.mounts.len(), if self.lock.session.is_some() { 0 } else { self.ext.dock.len() });
+        let items = logic::items(&s, &favorites, &installed, &running, self.dock.mounts.len(), if self.lock.session.is_some() { 0 } else { self.ext.dock.len() });
         let room = logic::room(&s, if s.edge.vertical() { area.3 } else { area.2 }, panel_height() as i32);
         let icon = logic::fit_icon_size(s.icon_size, s.icon_size_fixed, items.len(), room);
         let thickness = icon + icon / 3 + 8;
@@ -423,6 +439,10 @@ impl Ui {
         let shown = logic::shown(&s, overlapped, fullscreen, hovered);
         tracing::debug!(?rect, overlapped, fullscreen, hovered, shown, windows = windows.len(), items = items.len(), mode = ?s.hide_mode, "dock");
         let changed = self.dock.views[self.dock.cur].items != items || self.dock.views[self.dock.cur].icon != icon || self.dock.views[self.dock.cur].output.as_ref() != Some(&output);
+        if self.dock.views[self.dock.cur].items != items {
+            let apps: Vec<&str> = items.iter().filter_map(|i| if let Item::App { id, .. } = i { Some(id.as_str()) } else { None }).collect();
+            tracing::debug!(apps = %apps.join(" "), "dock items");
+        }
         self.dock.views[self.dock.cur].items = items;
         self.dock.views[self.dock.cur].icon = icon;
         self.dock.views[self.dock.cur].thickness = thickness;
@@ -1682,10 +1702,11 @@ impl Ui {
         if !shown.is_empty() {
             return shown;
         }
-        let installed = crate::icons::apps().shown.clone();
+        let favorites = crate::favorites::favorites();
+        let installed = installed_or(&favorites);
         let settings = DockSettings { show_mounts: false, show_trash: false, show_apps_button: false, ..self.dock.settings.clone() };
         let running = self.dock_running();
-        logic::items(&settings, &crate::favorites::favorites(), &installed, &running, 0, 0)
+        logic::items(&settings, &favorites, &installed, &running, 0, 0)
             .into_iter()
             .filter_map(|i| match i {
                 Item::App { id, .. } => Some(id),
@@ -1814,26 +1835,34 @@ fn separated(a: &Item, b: &Item) -> bool {
 }
 
 /// Whether window app id `window_app` is app `id` (by its desktop file).
-/// The file manager: the app opening folders (its id without `.desktop`).
-fn file_manager() -> Option<&'static str> {
-    static ID: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    ID.get_or_init(|| {
-        use gio::prelude::AppInfoExt;
-        gio::AppInfo::default_for_type("inode/directory", false).and_then(|a| a.id()).map(|id| id.trim_end_matches(".desktop").to_owned())
-    })
-    .as_deref()
+/// The file manager: the app opening folders (its id without `.desktop`),
+/// from the installed apps' reading (asking GIO here would wait for a
+/// reading in progress: helixdesktop/desktop#309).
+fn file_manager() -> Option<String> {
+    crate::icons::apps().file_manager.clone()
 }
 
-/// The Trash's name as the file manager titles its window.
+/// The Trash's name as the file manager titles its window. Asking gvfs
+/// is a D-Bus call that waits while gvfs starts (at login): it is asked on
+/// a worker, and the translated "Trash" stands in until it answers
+/// (helixdesktop/desktop#309).
 fn trash_title() -> &'static str {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    NAME.get_or_init(|| {
-        use gio::prelude::FileExt;
-        gio::File::for_uri("trash:///")
-            .query_info("standard::display-name", gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
-            .map(|i| i.display_name().to_string())
-            .unwrap_or_else(|_| tr("Trash").into())
-    })
+    static ASKED: std::sync::Once = std::sync::Once::new();
+    if let Some(name) = NAME.get() {
+        return name;
+    }
+    ASKED.call_once(|| {
+        let _ = std::thread::Builder::new().name("trash-name".into()).spawn(|| {
+            use gio::prelude::FileExt;
+            let name = gio::File::for_uri("trash:///")
+                .query_info("standard::display-name", gio::FileQueryInfoFlags::NONE, gio::Cancellable::NONE)
+                .map(|i| i.display_name().to_string())
+                .unwrap_or_else(|_| tr("Trash").into());
+            let _ = NAME.set(name);
+        });
+    });
+    tr("Trash")
 }
 
 fn desktop_matches(window_app: &str, id: &str) -> bool {
@@ -2203,6 +2232,20 @@ pub(super) fn paint_tooltip(canvas: &mut Canvas, text: Option<&Text>, r: Rect, l
 }
 
 impl Ui {
+    /// A new reading of the installed apps is there (the first, at login,
+    /// or one with apps installed or removed): show it.
+    pub(super) fn installed_apps_read(&mut self) {
+        forget_desktop_ids();
+        // App icons asked for before had none.
+        self.icon_cache.clear();
+        self.dock_update();
+        self.dock_draw();
+        self.draw_panel();
+        if self.overview.is_some() {
+            self.draw_overview();
+        }
+    }
+
     /// What is starting changed (a launch started or ended): give up on
     /// launches past the safety timeout, show the rest, and wake up for
     /// the next timeout.

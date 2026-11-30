@@ -1203,6 +1203,7 @@ impl Dispatch<HelixScreenshotFrameV1, FrameData> for Ui {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        let _busy = crate::watchdog::wayland_scope("helix_screenshot_frame_v1", &event);
         let result = match event {
             helix_screenshot_frame_v1::Event::Done { x, y, width, height } => Ok(Area::new(x, y, width, height)),
             helix_screenshot_frame_v1::Event::Failed { reason } => Err(match reason {

@@ -112,24 +112,37 @@ impl IconSource {
 const APPS_FRESH: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The installed apps, as GIO lists them.
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub struct Apps {
+    /// Whether this is a reading at all: `false` for the empty stand-in
+    /// the UI thread gets before the first reading is done.
+    pub read: bool,
     /// Desktop file ids, in GIO's order.
     pub ids: Vec<String>,
     /// The ones shown in menus (`should_show`).
     pub shown: Vec<String>,
     /// Icons by desktop file id.
     icons: HashMap<String, Option<IconSource>>,
+    /// Names by app id (desktop file id without `.desktop`, lowercased).
+    pub names: HashMap<String, String>,
+    /// `StartupWMClass` by desktop file id, for the apps that have one.
+    pub wm_classes: Vec<(String, String)>,
+    /// The app opening folders (its id without `.desktop`).
+    pub file_manager: Option<String>,
 }
 
 /// The installed apps (read again when older than [`APPS_FRESH`]).
 ///
 /// Reading them parses every desktop file, which can take a second when
-/// the disk is busy or GIO reloads its app directories; the UI thread
-/// must not wait for that (helix-desktop: a 1 s "draw overview" stall).
-/// So a stale reading is returned as it is while a worker thread reads
-/// them again; only the very first reading (normally done by
-/// [`read_apps_soon`] at start) is made where it is asked for.
+/// the disk is busy or GIO reloads its app directories, and many seconds
+/// on a spinning disk at login, when everything else starts too; the UI
+/// thread must not wait for that (helix-desktop: a 1 s "draw overview"
+/// stall; helixdesktop/desktop#309: 13–19 s at every login). So a stale
+/// reading is returned as it is while a worker thread reads them again,
+/// and before the first reading is done (normally started by
+/// [`read_apps_soon`] at start) the UI thread gets an empty one (`read`
+/// false) and is told through [`on_read`] when the reading is there.
+/// Other threads wait for it.
 pub fn apps() -> std::sync::Arc<Apps> {
     let cached = APPS.lock().unwrap_or_else(|e| e.into_inner()).clone();
     match cached {
@@ -139,15 +152,51 @@ pub fn apps() -> std::sync::Arc<Apps> {
             }
             apps
         }
+        None if crate::watchdog::on_ui_thread() => {
+            read_apps_soon();
+            static NOT_YET: OnceLock<std::sync::Arc<Apps>> = OnceLock::new();
+            NOT_YET.get_or_init(Default::default).clone()
+        }
         None => {
             let apps = std::sync::Arc::new(read_apps());
-            *APPS.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), apps.clone()));
+            store(apps.clone());
             apps
         }
     }
 }
 
 static APPS: Mutex<Option<(std::time::Instant, std::sync::Arc<Apps>)>> = Mutex::new(None);
+
+/// Called (on the thread that read them) when a reading of the installed
+/// apps is the first or differs from the one before.
+static ON_READ: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// Call `changed` (on any thread) whenever a new reading of the installed
+/// apps is there: the first, or one that differs from the last.
+pub fn on_read(changed: impl Fn() + Send + Sync + 'static) {
+    let _ = ON_READ.set(Box::new(changed));
+    // A reading done before this was asked for is told too.
+    if APPS.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        if let Some(changed) = ON_READ.get() {
+            changed();
+        }
+    }
+}
+
+/// Keep `apps` as the current reading; tell [`on_read`] if it is new.
+fn store(apps: std::sync::Arc<Apps>) {
+    let new = {
+        let mut cached = APPS.lock().unwrap_or_else(|e| e.into_inner());
+        let new = cached.as_ref().is_none_or(|(_, old)| **old != *apps);
+        *cached = Some((std::time::Instant::now(), apps));
+        new
+    };
+    if new {
+        if let Some(changed) = ON_READ.get() {
+            changed();
+        }
+    }
+}
 
 /// Read the installed apps again on a worker thread (once at a time);
 /// [`apps`] gives the new reading when it is done.
@@ -158,9 +207,18 @@ pub fn read_apps_soon() {
         return;
     }
     let spawned = std::thread::Builder::new().name("read-apps".into()).spawn(|| {
+        let started = std::time::Instant::now();
         let apps = std::sync::Arc::new(read_apps());
-        *APPS.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), apps));
+        let first = APPS.lock().unwrap_or_else(|e| e.into_inner()).is_none();
+        let (count, ms) = (apps.ids.len(), started.elapsed().as_millis() as u64);
+        // The first reading's time tells how busy the disk was at login.
+        if first || ms >= 1000 {
+            tracing::info!(apps = count, ms, "installed apps read");
+        } else {
+            tracing::debug!(apps = count, ms, "installed apps read");
+        }
         READING.store(false, Ordering::Release);
+        store(apps);
     });
     if spawned.is_err() {
         READING.store(false, Ordering::Release);
@@ -169,7 +227,7 @@ pub fn read_apps_soon() {
 
 fn read_apps() -> Apps {
     use gio::prelude::*;
-    let mut apps = Apps::default();
+    let mut apps = Apps { read: true, ..Apps::default() };
     for info in gio::AppInfo::all() {
         let Some(id) = info.id().map(|i| i.to_string()) else { continue };
         let icon = info.icon().and_then(|icon| {
@@ -181,10 +239,27 @@ fn read_apps() -> Apps {
         if info.should_show() {
             apps.shown.push(id.clone());
         }
+        let app_id = id.strip_suffix(".desktop").unwrap_or(&id).to_lowercase();
+        apps.names.insert(app_id, info.display_name().to_string());
+        if let Some(class) = startup_wm_class(&info) {
+            apps.wm_classes.push((id.clone(), class));
+        }
         apps.ids.push(id.clone());
         apps.icons.insert(id, icon);
     }
+    apps.file_manager = gio::AppInfo::default_for_type("inode/directory", false).and_then(|a| a.id()).map(|id| id.trim_end_matches(".desktop").to_owned());
     apps
+}
+
+/// A desktop file app's `StartupWMClass`, from the file GIO read it from
+/// (its `filename` property).
+fn startup_wm_class(info: &gio::AppInfo) -> Option<String> {
+    use gio::prelude::*;
+    info.find_property("filename")?;
+    let path: Option<String> = info.property("filename");
+    let file = gio::glib::KeyFile::new();
+    file.load_from_file(path?, gio::glib::KeyFileFlags::NONE).ok()?;
+    file.string("Desktop Entry", "StartupWMClass").ok().map(|c| c.to_string())
 }
 
 /// A key for `source`'s picture (the same picture gives the same key), to
