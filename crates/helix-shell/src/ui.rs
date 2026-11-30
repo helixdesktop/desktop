@@ -4184,6 +4184,10 @@ pub fn run(
     requests: UnboundedSender<UiRequest>,
     auth: Arc<dyn Authenticator>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // Work on the UI thread is timed (while it runs, the Wayland socket
+    // is not read), and code shared with workers knows it runs here
+    // (`watchdog::on_ui_thread`) from the start.
+    crate::watchdog::start();
     let conn = Connection::connect_to_env()?;
     let (globals, event_queue) = registry_queue_init(&conn)?;
     let qh: QueueHandle<Ui> = event_queue.handle();
@@ -4407,9 +4411,6 @@ pub fn run(
     let mut event_loop: EventLoop<Ui> = EventLoop::try_new()?;
     let handle = event_loop.handle();
     ui.loop_handle = Some(handle.clone());
-    // Work on the UI thread is timed: while it runs, the Wayland socket
-    // is not read.
-    crate::watchdog::start();
     handle
         .insert_source(WaylandSource::new(conn, event_queue), |_, queue, ui| {
             let _busy = crate::watchdog::scope("Wayland events");
@@ -4426,6 +4427,17 @@ pub fn run(
         .map_err(|e| format!("cannot watch launches: {e}"))?;
     let ping = std::sync::Mutex::new(ping);
     crate::starting::on_start(move || ping.lock().unwrap_or_else(|e| e.into_inner()).ping());
+    // The installed apps are read on a worker, never waited for here
+    // (helixdesktop/desktop#309): what shows them follows each new reading.
+    let (ping, pinged) = smithay_client_toolkit::reexports::calloop::ping::make_ping().map_err(|e| format!("cannot make the apps ping: {e}"))?;
+    handle
+        .insert_source(pinged, |_, _, ui| {
+            let _busy = crate::watchdog::scope("installed apps read");
+            ui.installed_apps_read();
+        })
+        .map_err(|e| format!("cannot watch the installed apps: {e}"))?;
+    let ping = std::sync::Mutex::new(ping);
+    crate::icons::on_read(move || ping.lock().unwrap_or_else(|e| e.into_inner()).ping());
     handle
         .insert_source(events, |event, _, ui| {
             if let channel::Event::Msg(event) = event {

@@ -196,7 +196,7 @@ fn slowest(steps: &[(Cow<'static, str>, Duration)]) -> String {
         .iter()
         .filter(|(outer, took)| !steps.iter().any(|(inner, t)| inside(outer, inner) && t.as_micros() * 10 >= took.as_micros() * 9))
         .collect();
-    sorted.sort_by(|a, b| b.1.cmp(&a.1));
+    sorted.sort_by_key(|s| std::cmp::Reverse(s.1));
     let shown: Vec<String> = sorted.iter().take(STEPS_SHOWN).map(|(w, d)| format!("{w} {} ms", d.as_millis())).collect();
     shown.join(", ")
 }

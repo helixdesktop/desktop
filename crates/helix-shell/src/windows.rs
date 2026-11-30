@@ -2,7 +2,6 @@
 //! most recently focused first, and the switchers' entries and selection
 //! (helixdesktop/spec `contracts/wayland/README.md`, "Window switching").
 
-use gio::prelude::*;
 use helix_i18n::tr;
 use helix_i18n::trnf;
 
@@ -236,16 +235,11 @@ pub fn icon_mode() -> IconMode {
 }
 
 /// Installed applications' names by app id (desktop file id without
-/// `.desktop`, lowercased).
+/// `.desktop`, lowercased), from the installed apps' last reading
+/// ([`crate::icons::apps`]: none yet on the UI thread before the first
+/// one, which callers show as app ids).
 pub fn app_names() -> std::collections::HashMap<String, String> {
-    gio::AppInfo::all()
-        .into_iter()
-        .filter_map(|info| {
-            let id = info.id()?.to_string();
-            let id = id.strip_suffix(".desktop").unwrap_or(&id).to_lowercase();
-            Some((id, info.display_name().to_string()))
-        })
-        .collect()
+    crate::icons::apps().names.clone()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
