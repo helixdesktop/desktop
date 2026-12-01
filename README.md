@@ -549,12 +549,13 @@ is unplugged or turned off move to the remaining ones.
 
 Window management: windows open in a cascade below any panels and get
 focus, and stay out from under panels when the work area changes; click
-to focus; client-side (GTK) decorations; dragging and resizing
+to focus; client-side (GTK) decorations (as mutter, xdg-decoration is not
+offered: Wayland apps draw their own frames); dragging and resizing
 from the header bar and edges; maximize, fullscreen and minimize requests;
 menus and popovers (popup grabs). Panels and other `wlr-layer-shell`
 surfaces are supported, including exclusive keyboard focus.
 
-Protocols beyond the core: xdg-decoration, xdg-activation, viewporter,
+Protocols beyond the core: xdg-activation, viewporter,
 fractional-scale, primary selection, cursor-shape, text-input and
 (for the shell) input-method and virtual-keyboard (named
 cursors are shown on the host window when nested), and linux-dmabuf with
