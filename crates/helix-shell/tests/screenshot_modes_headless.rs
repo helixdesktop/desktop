@@ -311,7 +311,8 @@ impl Shot {
         let shell = PathBuf::from(env!("CARGO_BIN_EXE_helix-shell"));
         let settings = "[org/gnome/desktop/interface]\nenable-hot-corners=false\nenable-animations=false\n";
         let env = vec![
-            ("RUST_LOG".to_owned(), "info,helix_shell::ui::capture=debug,helix_shell::screenshot=debug".to_owned()),
+            // HELIX_SHOT_LOG adds to the log (directives for RUST_LOG).
+            ("RUST_LOG".to_owned(), format!("info,helix_shell::ui::capture=debug,helix_shell::screenshot=debug,{}", std::env::var("HELIX_SHOT_LOG").unwrap_or_default())),
             ("HELIX_HEADLESS_OUTPUTS".to_owned(), outputs.to_string()),
         ];
         let session = HeadlessSession::start_prepared(Options { comp: &comp, shell: Some(&shell), size: SIZE, settings, env }, |home| {
@@ -646,6 +647,10 @@ fn overlay_with_the_keyboard() {
     let Some(mut shot) = Shot::start(1) else { return };
     let mut app = App::open(&shot.session, RED, BLUE);
     let banners = shot.banners();
+    // The shell binds its keys again once the settings are read at start;
+    // a key pressed while it does is lost (on a busy machine the window
+    // can be up before that).
+    shot.session.wait_for_log("shell keys bound again", Duration::from_secs(10));
     shot.session.input("tap 99");
     shot.picker_open(1);
     assert!(shot.session.log().contains("mode=Overlay { kind: Region, record: false, allow_record: true"), "Print: the overlay, starting on a region:\n{}", shot.session.log());
