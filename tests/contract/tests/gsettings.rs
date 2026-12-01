@@ -73,7 +73,8 @@ fn helix_schemas_match_contracts() {
         let mut ours = Vec::new();
         for part in xml.split("<key ").skip(1) {
             let attr = |name: &str| part.split(&format!("{name}=\"")).nth(1).and_then(|r| r.split('"').next()).unwrap_or_default().to_owned();
-            let default = part.split("<default>").nth(1).and_then(|r| r.split("</default>").next()).unwrap_or_default().to_owned();
+            // As the contract shows it: XML's escapes undone (`['<Ctrl>Print']`).
+            let default = part.split("<default>").nth(1).and_then(|r| r.split("</default>").next()).unwrap_or_default().replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
             ours.push((attr("name"), attr("type"), default));
         }
         let path = spec_dir().join(format!("contracts/gsettings/{schema}.md"));

@@ -1,10 +1,12 @@
 //! Screenshot primitives for the D-Bus side (`crate::screenshot`):
 //! captures through the compositor's `helix_screenshot_v1`, the picker
-//! (area, point or the screenshot UI) on every monitor, and the flash.
+//! (area, point, the capture overlay or a direct pick of a region, window
+//! or monitor) on every monitor, over the frozen screen when given, the
+//! countdown and the flash.
 
 use std::fs::File;
 use std::os::fd::AsFd;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use helix_protocols::client::helix_screenshot_frame_v1::{self, HelixScreenshotFrameV1, Reason};
 use helix_protocols::client::helix_screenshot_manager_v1::{Cursor, HelixScreenshotManagerV1};
@@ -13,7 +15,7 @@ use smithay_client_toolkit::reexports::client::protocol::wl_output::WlOutput;
 use tokio::sync::oneshot;
 
 use super::*;
-use crate::screenshot::{CaptureError, Job, PickMode, Picked, Rect as Area, Shot, Target};
+use crate::screenshot::{CaptureError, Frozen, Job, Kind, PickMode, Picked, Rect as Area, Shot, Target, ANNOTATOR, TIMER_CHOICES};
 use helix_i18n::tr;
 
 const BTN_RIGHT: u32 = 0x111;
@@ -22,12 +24,25 @@ const MIN_DRAG: f64 = 2.0;
 const FLASH_STEPS: u32 = 6;
 const FLASH_STEP: Duration = Duration::from_millis(40);
 const PICK_SCRIM: u32 = 0x80000000;
+/// The countdown's disc (logical px a side).
+const COUNTDOWN_D: u32 = 96;
 
 /// One monitor's picker surface.
 pub(super) struct PickView {
     overlay: Overlay<()>,
     /// The output's position in the layout.
     origin: (i32, i32),
+    /// The frozen screen's part on this monitor, as a buffer's pixels
+    /// (physical width, height, ARGB8888 bytes), made for the size the
+    /// buffer has.
+    background: Option<(usize, usize, Vec<u8>)>,
+}
+
+impl PickView {
+    /// The monitor in the layout.
+    fn area(&self) -> Area {
+        Area::new(self.origin.0, self.origin.1, self.overlay.width as i32, self.overlay.height as i32)
+    }
 }
 
 struct Drag {
@@ -42,14 +57,31 @@ pub(super) struct Picker {
     reply: Option<oneshot::Sender<Picked>>,
     views: Vec<PickView>,
     drag: Option<Drag>,
-    /// The screenshot UI's state (`PickMode::Ui`); its selection is also
-    /// the area picker's while the keyboard makes it.
+    /// The overlay's state and a direct pick's; its selection is also the
+    /// area picker's while the keyboard makes it.
     shot: ShotState,
     /// The point the arrow keys move (point and window pickers, the
-    /// screenshot UI's Window mode): view, place in it.
+    /// Window mode): view, place in it.
     point: Option<(usize, (f64, f64))>,
     /// The arrow keys made the selection or the point: it is announced.
     keyboard: bool,
+    /// The frozen screen shown under the picker.
+    frozen: Option<Arc<Frozen>>,
+}
+
+impl Picker {
+    /// What a press picks: the overlay's mode, or a direct pick's.
+    fn shot_mode(&self) -> Option<ShotMode> {
+        match self.mode {
+            PickMode::Overlay { .. } => Some(self.shot.mode),
+            PickMode::Direct(kind) => Some(ShotMode::of(kind)),
+            _ => None,
+        }
+    }
+
+    fn overlay(&self) -> bool {
+        matches!(self.mode, PickMode::Overlay { .. })
+    }
 }
 
 /// What is under the pointer on a picker view, for its cursor.
@@ -67,19 +99,19 @@ struct PointerAt {
 
 /// The cursor a picker shows: a crosshair wherever a press picks an area
 /// or a point (precise to the pixel), resize and move cursors on the
-/// screenshot UI's selection, and the arrow on its toolbar, in its Screen
-/// and Window modes and on the window picker.
+/// overlay's selection, and the arrow on its toolbar, in its Window and
+/// Screen modes and on the window pickers.
 fn cursor_for(mode: PickMode, shot: ShotMode, at: PointerAt) -> CursorShape {
     if at.dragging {
         return CursorShape::Crosshair;
     }
     match mode {
-        PickMode::Area | PickMode::Point => CursorShape::Crosshair,
-        PickMode::Window => CursorShape::Default,
-        PickMode::Ui { .. } => match (at.editing, shot) {
+        PickMode::Area | PickMode::Point | PickMode::Direct(Kind::Region) => CursorShape::Crosshair,
+        PickMode::Window | PickMode::Direct(_) => CursorShape::Default,
+        PickMode::Overlay { .. } => match (at.editing, shot) {
             (Some(grip), _) => grip_cursor(grip),
             _ if at.on_tool => CursorShape::Default,
-            (None, ShotMode::Area) => at.grip.map_or(CursorShape::Crosshair, grip_cursor),
+            (None, ShotMode::Region) => at.grip.map_or(CursorShape::Crosshair, grip_cursor),
             (None, ShotMode::Screen | ShotMode::Window) => CursorShape::Default,
         },
     }
@@ -101,20 +133,37 @@ fn grip_cursor(g: Grip) -> CursorShape {
     }
 }
 
-/// What the screenshot UI captures.
+/// What the overlay captures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ShotMode {
-    Area,
+    Region,
+    /// One monitor.
     Screen,
     Window,
 }
 
-/// A toolbar button.
+impl ShotMode {
+    fn of(kind: Kind) -> ShotMode {
+        match kind {
+            Kind::Region => ShotMode::Region,
+            Kind::Window => ShotMode::Window,
+            Kind::Output => ShotMode::Screen,
+        }
+    }
+}
+
+/// A toolbar button (or an item of its timer menu).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tool {
     Mode(ShotMode),
     Record(bool),
     Pointer,
+    /// The timer menu's button.
+    Timer,
+    /// A timer menu item: this many seconds (0: none).
+    Delay(u32),
+    /// "Annotate before saving" (hidden until helixdesktop/apps#218).
+    Annotate,
     Capture,
     /// Close (cancel), as Escape.
     Close,
@@ -251,13 +300,26 @@ struct ShotState {
     record: bool,
     allow_record: bool,
     pointer: bool,
+    /// The timer (seconds; 0: none).
+    delay: u32,
+    /// Annotate before saving (helixdesktop/apps#218; hidden for now).
+    annotate: bool,
+    /// The timer menu, open with this item (index in [`TIMER_CHOICES`])
+    /// lit for the keyboard.
+    menu: Option<usize>,
+    /// The toolbar button the keyboard is on (Tab, Shift+Tab).
+    focus: Option<Tool>,
     /// The selected rectangle: (view, x, y, w, h in that view).
     selection: Option<(usize, (f64, f64, f64, f64))>,
     /// The selected window: a point on it (layout).
     window: Option<(i32, i32)>,
     /// Where the pointer is (layout), for the window outline.
     hover: Option<(i32, i32)>,
-    /// The toolbar's buttons (on view 0).
+    /// The monitor picked in Screen mode: under the pointer, or chosen
+    /// with the arrow keys.
+    view: Option<usize>,
+    /// The toolbar's buttons (on view 0), and the timer menu's items while
+    /// it is open.
     tools: Vec<(Rect, Tool)>,
     /// The toolbar button under the pointer, and the one pressed.
     tool_hover: Option<Tool>,
@@ -267,8 +329,31 @@ struct ShotState {
 }
 
 impl ShotState {
-    fn new(record: bool, allow_record: bool) -> Self {
-        Self { mode: ShotMode::Area, record: record && allow_record, allow_record, pointer: false, selection: None, window: None, hover: None, tools: Vec::new(), tool_hover: None, tool_pressed: None, edit: None }
+    fn new(mode: ShotMode, record: bool, allow_record: bool) -> Self {
+        Self {
+            mode,
+            record: record && allow_record,
+            allow_record,
+            pointer: false,
+            delay: 0,
+            annotate: false,
+            menu: None,
+            focus: None,
+            selection: None,
+            window: None,
+            hover: None,
+            view: None,
+            tools: Vec::new(),
+            tool_hover: None,
+            tool_pressed: None,
+            edit: None,
+        }
+    }
+
+    /// The toolbar's buttons the keyboard can reach, in order (not the
+    /// menu's items).
+    fn focusable(&self) -> Vec<Tool> {
+        self.tools.iter().map(|(_, t)| *t).filter(|t| !matches!(t, Tool::Delay(_))).collect()
     }
 }
 
@@ -297,44 +382,73 @@ pub struct FrameData {
     _file: File,
 }
 
+/// The countdown before a delayed capture: a small disc on every
+/// monitor, never in the image.
+pub(super) struct Countdown {
+    /// Which countdown this is (its timer ends with it).
+    id: u64,
+    views: Vec<Overlay<()>>,
+    /// Seconds left.
+    left: u32,
+    reply: Option<oneshot::Sender<()>>,
+}
+
 fn hint(mode: PickMode) -> &'static str {
     match mode {
-        PickMode::Area => tr("Drag, or arrows to move and Ctrl+arrows to resize · Enter to confirm · Esc to cancel"),
+        PickMode::Area | PickMode::Direct(Kind::Region) => tr("Drag, or arrows to move and Ctrl+arrows to resize · Enter to confirm · Esc to cancel"),
         PickMode::Point => tr("Click, or arrows and Enter, to pick a color · Esc to cancel"),
-        PickMode::Window => tr("Click a window, or arrows and Enter, to capture it · Esc to cancel"),
-        PickMode::Ui { .. } => tr("S, C, W: area, screen, window · V: record · P: pointer · Enter: capture · Esc: cancel"),
+        PickMode::Window | PickMode::Direct(Kind::Window) => tr("Click a window, or arrows and Enter, to capture it · Esc to cancel"),
+        PickMode::Direct(Kind::Output) => tr("Click a screen, or arrows and Enter, to capture it · Esc to cancel"),
+        PickMode::Overlay { .. } => tr("R, W, C: region, window, screen · V: record · P: pointer · T: timer · Enter: capture · Esc: cancel"),
     }
 }
 
-/// A tool bar button of the screenshot UI on the accessibility bus: the
-/// modes (and Screenshot / Record) are radio buttons, checked when chosen;
-/// "Show Pointer" a toggle button; Capture a button.
-fn tool_node(name: &str, tool: Tool, on: bool, enabled: bool, r: Rect) -> crate::a11y::Node {
+/// A timer menu item's words.
+fn delay_name(seconds: u32) -> &'static str {
+    match seconds {
+        0 => tr("No Timer"),
+        3 => tr("3 Seconds"),
+        5 => tr("5 Seconds"),
+        _ => tr("10 Seconds"),
+    }
+}
+
+/// A tool bar button of the overlay on the accessibility bus: the modes
+/// (and Screenshot / Record) are radio buttons, checked when chosen;
+/// "Show Pointer" (and Annotate) toggle buttons; the timer a menu button;
+/// Capture and Close buttons. The one the keyboard is on is focused.
+fn tool_node(name: &str, tool: Tool, on: bool, enabled: bool, focused: bool, r: Rect) -> crate::a11y::Node {
     use crate::a11y::{Node, Role};
     let node = match tool {
         Tool::Mode(_) | Tool::Record(_) => Node::new(Role::RadioButton, name).toggled(on),
-        Tool::Pointer => Node::new(Role::Button, name).toggled(on),
+        Tool::Pointer | Tool::Annotate => Node::new(Role::Button, name).toggled(on),
+        Tool::Timer => Node::new(Role::Button, name).expanded(on),
+        Tool::Delay(_) => Node::new(Role::MenuItemRadio, name).toggled(on),
         Tool::Capture | Tool::Close => Node::new(Role::Button, name),
     };
-    node.id(format!("{tool:?}")).at(r.into()).click().disabled(!enabled)
+    node.id(format!("{tool:?}")).at(r.into()).click().disabled(!enabled).focusable().focused(focused)
 }
 
-/// A recording tool bar (Area chosen, Window off while recording, the
+/// A recording tool bar (Region chosen, Window off while recording, the
 /// pointer shown), for the accessibility tests.
 #[cfg(test)]
 pub(super) fn a11y_sample_tools() -> Vec<crate::a11y::Node> {
     let r = Rect { x: 0, y: 0, w: 80, h: TOOL_H };
     let tools = vec![
-        tool_node("Area", Tool::Mode(ShotMode::Area), true, true, r),
-        tool_node("Screen", Tool::Mode(ShotMode::Screen), false, true, r),
-        tool_node("Window", Tool::Mode(ShotMode::Window), false, false, r),
-        tool_node("Screenshot", Tool::Record(false), false, true, r),
-        tool_node("Record", Tool::Record(true), true, true, r),
-        tool_node("Show Pointer", Tool::Pointer, true, true, r),
-        tool_node("Start Recording", Tool::Capture, true, true, r),
-        tool_node("Close", Tool::Close, true, true, r),
+        tool_node("Region", Tool::Mode(ShotMode::Region), true, true, false, r),
+        tool_node("Window", Tool::Mode(ShotMode::Window), false, false, false, r),
+        tool_node("Screen", Tool::Mode(ShotMode::Screen), false, true, false, r),
+        tool_node("Screenshot", Tool::Record(false), false, true, false, r),
+        tool_node("Record", Tool::Record(true), true, true, false, r),
+        tool_node("Show Pointer", Tool::Pointer, true, true, false, r),
+        tool_node("Timer: No Timer", Tool::Timer, false, true, false, r),
+        tool_node("Start Recording", Tool::Capture, true, true, false, r),
+        tool_node("Close", Tool::Close, true, true, false, r),
     ];
-    vec![crate::a11y::Node::new(crate::a11y::Role::Toolbar, "Screenshot").id("tools").children(tools)]
+    let menu = crate::a11y::Node::new(crate::a11y::Role::Menu, "Timer")
+        .id("timer-menu")
+        .children([tool_node("No Timer", Tool::Delay(0), true, true, true, r), tool_node("3 Seconds", Tool::Delay(3), false, true, false, r)]);
+    vec![crate::a11y::Node::new(crate::a11y::Role::Toolbar, "Screenshot").id("tools").children(tools).child(menu)]
 }
 
 /// Outline the selection (x, y, w, h) in the accent; with `handles`, its
@@ -370,24 +484,34 @@ struct ToolButton {
     enabled: bool,
 }
 
-/// The screenshot UI's toolbar on a `w`×`h` view: a rounded panel near the
-/// bottom with icon toggles in groups (area, screen, window; screenshot,
-/// record; show pointer), the round capture button (white for a
-/// screenshot, red for a recording) and a close button; under the pointer
-/// a button is lit (pressed: darker) with a tooltip naming it and its
-/// key. Returns the buttons that can be clicked and the toolbar for the
-/// accessibility bus.
+/// The timer menu's item height and width.
+const MENU_ROW: i32 = 34;
+const MENU_W: i32 = 150;
+
+/// The overlay's toolbar on a `w`×`h` view: a rounded panel near the
+/// bottom with icon toggles in groups (region, window, screen;
+/// screenshot, record; show pointer, timer), the round capture button
+/// (white for a screenshot, red for a recording) and a close button;
+/// under the pointer a button is lit (pressed: darker) with a tooltip
+/// naming it and its key; the keyboard's button has the focus ring. The
+/// timer's menu opens above its button. Returns the buttons (and menu
+/// items) that can be clicked and the toolbar for the accessibility bus.
 fn paint_toolbar(canvas: &mut Canvas, text: Option<&crate::text::Text>, (w, h): (i32, i32), st: &ShotState) -> (Vec<(Rect, Tool)>, crate::a11y::Node) {
     let button = |name: &str, key, tool, on, enabled| ToolButton { name: name.into(), key, tool, on, enabled };
     let mut groups: Vec<Vec<ToolButton>> = vec![vec![
-        button(tr("Area"), "S", Tool::Mode(ShotMode::Area), st.mode == ShotMode::Area, true),
-        button(tr("Screen"), "C", Tool::Mode(ShotMode::Screen), st.mode == ShotMode::Screen, true),
+        button(tr("Region"), "R", Tool::Mode(ShotMode::Region), st.mode == ShotMode::Region, true),
         button(tr("Window"), "W", Tool::Mode(ShotMode::Window), st.mode == ShotMode::Window, !st.record),
+        button(tr("Screen"), "C", Tool::Mode(ShotMode::Screen), st.mode == ShotMode::Screen, true),
     ]];
     if st.allow_record {
         groups.push(vec![button(tr("Screenshot"), "V", Tool::Record(false), !st.record, true), button(tr("Record"), "V", Tool::Record(true), st.record, true)]);
     }
-    groups.push(vec![button(tr("Show Pointer"), "P", Tool::Pointer, st.pointer, true)]);
+    let timer_name = helix_i18n::trf!("Timer: {delay}", delay = delay_name(st.delay));
+    let mut options = vec![button(tr("Show Pointer"), "P", Tool::Pointer, st.pointer, true), button(&timer_name, "T", Tool::Timer, st.menu.is_some(), !st.record)];
+    if ANNOTATOR {
+        options.push(button(tr("Annotate Before Saving"), "A", Tool::Annotate, st.annotate, !st.record));
+    }
+    groups.push(options);
     let toggles: i32 = groups.iter().map(|g| g.len() as i32).sum();
     let gaps: i32 = groups.iter().map(|g| (g.len() as i32 - 1) * TOOL_GAP).sum::<i32>() + (groups.len() as i32) * GROUP_GAP;
     let close_d = TOOL_H;
@@ -400,7 +524,12 @@ fn paint_toolbar(canvas: &mut Canvas, text: Option<&crate::text::Text>, (w, h): 
     let mut placed = Vec::new();
     let mut a11y = Vec::new();
     let mut tip: Option<(Rect, String)> = None;
+    let mut timer_at = None;
     let cy = ty + bar_h / 2;
+    let ring = |canvas: &mut Canvas, r: Rect, round: bool| {
+        let radius = if round { f64::from(r.w) / 2.0 } else { theme::RADIUS_BUTTON + 2.0 };
+        theme::focus_ring_round(canvas, f64::from(r.x) - 3.0, f64::from(r.y) - 3.0, f64::from(r.w) + 6.0, f64::from(r.h) + 6.0, radius + 3.0);
+    };
     for group in &groups {
         for (i, b) in group.iter().enumerate() {
             if i > 0 {
@@ -411,14 +540,28 @@ fn paint_toolbar(canvas: &mut Canvas, text: Option<&crate::text::Text>, (w, h): 
             let rect = (f64::from(r.x), f64::from(r.y), f64::from(r.w), f64::from(r.h));
             theme::flat_toggle(canvas, rect, theme::RADIUS_BUTTON + 2.0, l);
             let fg = if b.enabled { theme::control_text(l) } else { theme::disabled_text() };
-            tool_symbol(canvas, b.tool, f64::from(r.x) + f64::from(r.w) / 2.0, f64::from(cy), fg);
+            if b.tool == Tool::Timer && st.delay > 0 {
+                // The timer set: its seconds in place of the stopwatch.
+                let words = st.delay.to_string();
+                let tw = text.map_or(10.0, |t| t.width(&words, size::LABEL));
+                label(text, canvas, &words, r.x as f32 + (r.w as f32 - tw) / 2.0, baseline(text, r.y, r.h, size::LABEL), size::LABEL, fg, tw + 1.0);
+            } else {
+                tool_symbol(canvas, b.tool, f64::from(r.x) + f64::from(r.w) / 2.0, f64::from(cy), fg);
+            }
             if b.enabled {
                 placed.push((r, b.tool));
             }
-            if st.tool_hover == Some(b.tool) {
+            if st.focus == Some(b.tool) {
+                ring(canvas, r, false);
+            }
+            if b.tool == Tool::Timer {
+                timer_at = Some(r);
+            }
+            if st.tool_hover == Some(b.tool) && st.menu.is_none() {
                 tip = Some((r, helix_i18n::trf!("{name} ({key})", name = b.name, key = b.key)));
             }
-            a11y.push(tool_node(&b.name, b.tool, b.on, b.enabled, r).describe(helix_i18n::trf!("Key: {key}", key = b.key)));
+            let node = tool_node(&b.name, b.tool, b.on, b.enabled, st.focus == Some(b.tool), r).describe(helix_i18n::trf!("Key: {key}", key = b.key));
+            a11y.push(node);
             x += TOOL_W;
         }
         x += GROUP_GAP;
@@ -435,10 +578,13 @@ fn paint_toolbar(canvas: &mut Canvas, text: Option<&crate::text::Text>, (w, h): 
     canvas.circle(ccx, ccy, cr - 7.0, (alpha << 24) | (disc & 0x00FF_FFFF));
     let capture_name = if st.record { tr("Start Recording") } else { tr("Capture") };
     placed.push((r, Tool::Capture));
-    if lit {
+    if st.focus == Some(Tool::Capture) {
+        ring(canvas, r, true);
+    }
+    if lit && st.menu.is_none() {
         tip = Some((r, helix_i18n::trf!("{name} ({key})", name = capture_name, key = tr("Enter"))));
     }
-    a11y.push(tool_node(capture_name, Tool::Capture, true, true, r).describe(helix_i18n::trf!("Key: {key}", key = tr("Enter"))));
+    a11y.push(tool_node(capture_name, Tool::Capture, true, true, st.focus == Some(Tool::Capture), r).describe(helix_i18n::trf!("Key: {key}", key = tr("Enter"))));
     x += CAPTURE_D + GROUP_GAP;
     // Close.
     let r = Rect { x, y: cy - close_d / 2, w: close_d, h: close_d };
@@ -446,10 +592,13 @@ fn paint_toolbar(canvas: &mut Canvas, text: Option<&crate::text::Text>, (w, h): 
     theme::round_control(canvas, ccx, ccy, f64::from(close_d), look(Tool::Close, false), false);
     theme::close_symbol(canvas, ccx, ccy, 11.0, FG);
     placed.push((r, Tool::Close));
-    if st.tool_hover == Some(Tool::Close) {
+    if st.focus == Some(Tool::Close) {
+        ring(canvas, r, true);
+    }
+    if st.tool_hover == Some(Tool::Close) && st.menu.is_none() {
         tip = Some((r, helix_i18n::trf!("{name} ({key})", name = tr("Close"), key = tr("Esc"))));
     }
-    a11y.push(tool_node(tr("Close"), Tool::Close, false, true, r).describe(helix_i18n::trf!("Key: {key}", key = tr("Esc"))));
+    a11y.push(tool_node(tr("Close"), Tool::Close, false, true, st.focus == Some(Tool::Close), r).describe(helix_i18n::trf!("Key: {key}", key = tr("Esc"))));
     // The tooltip above the button under the pointer.
     if let Some((r, words)) = tip {
         let tw = text.map_or(80.0, |t| t.width(&words, size::LABEL)) as i32;
@@ -458,15 +607,41 @@ fn paint_toolbar(canvas: &mut Canvas, text: Option<&crate::text::Text>, (w, h): 
         theme::tooltip(canvas, px, py, pw, ph);
         label(text, canvas, &words, (px + 10) as f32, baseline(text, py, ph, size::LABEL), size::LABEL, FG, tw as f32 + 1.0);
     }
-    (placed, crate::a11y::Node::new(crate::a11y::Role::Toolbar, tr("Screenshot")).id("tools").children(a11y))
+    let mut toolbar = crate::a11y::Node::new(crate::a11y::Role::Toolbar, tr("Screenshot")).id("tools").children(a11y);
+    // The timer menu, above its button.
+    if let (Some(lit), Some(at)) = (st.menu, timer_at) {
+        let menu_h = MENU_ROW * TIMER_CHOICES.len() as i32 + 12;
+        let (mx, my) = ((at.x + at.w / 2 - MENU_W / 2).clamp(4, (w - MENU_W - 4).max(4)), ty - menu_h - 8);
+        theme::popover_round(canvas, f64::from(mx), f64::from(my), f64::from(MENU_W), f64::from(menu_h), theme::RADIUS_POPOVER);
+        let mut items = Vec::new();
+        for (i, &seconds) in TIMER_CHOICES.iter().enumerate() {
+            let r = Rect { x: mx + 6, y: my + 6 + i as i32 * MENU_ROW, w: MENU_W - 12, h: MENU_ROW };
+            let tool = Tool::Delay(seconds);
+            if i == lit || st.tool_hover == Some(tool) {
+                theme::row_selected(canvas, r.x, r.y, r.w, r.h, st.tool_pressed == Some(tool), i == lit);
+            }
+            if st.delay == seconds {
+                // A check mark before the chosen one.
+                let (cx, cy) = (f64::from(r.x) + 14.0, f64::from(r.y) + f64::from(r.h) / 2.0);
+                canvas.line((cx - 5.0, cy), (cx - 1.5, cy + 4.0), 2.0, FG);
+                canvas.line((cx - 1.5, cy + 4.0), (cx + 5.0, cy - 4.5), 2.0, FG);
+            }
+            let name = delay_name(seconds);
+            label(text, canvas, name, (r.x + 28) as f32, baseline(text, r.y, r.h, size::LABEL), size::LABEL, FG, (r.w - 32) as f32);
+            placed.push((r, tool));
+            items.push(tool_node(name, tool, st.delay == seconds, true, i == lit, r));
+        }
+        toolbar = toolbar.child(crate::a11y::Node::new(crate::a11y::Role::Menu, tr("Timer")).id("timer-menu").children(items));
+    }
+    (placed, toolbar)
 }
 
 /// A toolbar button's symbol (Helix's own drawings), centered at (cx, cy).
 fn tool_symbol(canvas: &mut Canvas, tool: Tool, cx: f64, cy: f64, color: u32) {
     let line = |canvas: &mut Canvas, a: (f64, f64), b: (f64, f64)| canvas.line((cx + a.0, cy + a.1), (cx + b.0, cy + b.1), 1.8, color);
     match tool {
-        // Area: the corners of a selection.
-        Tool::Mode(ShotMode::Area) => {
+        // Region: the corners of a selection.
+        Tool::Mode(ShotMode::Region) => {
             for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
                 let (x, y) = (sx * 8.0, sy * 6.5);
                 line(canvas, (x, y), (x - sx * 4.5, y));
@@ -504,24 +679,43 @@ fn tool_symbol(canvas: &mut Canvas, tool: Tool, cx: f64, cy: f64, color: u32) {
                 line(canvas, p[k], p[(k + 1) % p.len()]);
             }
         }
-        Tool::Capture | Tool::Close => {}
+        // Timer: a stopwatch.
+        Tool::Timer => {
+            canvas.ring(cx, cy + 1.5, 7.0, 1.6, color);
+            line(canvas, (0.0, 1.5), (0.0, -2.5));
+            line(canvas, (0.0, 1.5), (3.0, 1.5));
+            line(canvas, (-2.5, -8.5), (2.5, -8.5));
+        }
+        // Annotate: a pencil.
+        Tool::Annotate => {
+            line(canvas, (-6.0, 6.0), (5.0, -5.0));
+            line(canvas, (-6.0, 6.0), (-7.0, 7.0));
+            line(canvas, (3.0, -7.0), (7.0, -3.0));
+        }
+        Tool::Delay(_) | Tool::Capture | Tool::Close => {}
     }
 }
 
-/// The screenshot UI on one monitor for the gallery: an area selected
-/// (with its handles and size), the toolbar (recording when `record`)
-/// with the pointer on `hover` (0: none, 1: Window, 2: capture, 3: close)
-/// and Area pressed when `pressed`.
+/// The overlay on one monitor for the gallery: a region selected (with its
+/// handles and size), the toolbar (recording when `record`) with the
+/// pointer on `hover` (0: none, 1: Window, 2: capture, 3: close, 4: the
+/// timer, its menu open) and Region pressed when `pressed`.
 #[cfg(test)]
 pub(super) fn gallery_scene(canvas: &mut Canvas, text: Option<&crate::text::Text>, (w, h): (i32, i32), record: bool, hover: u8, pressed: bool) {
-    let mut st = ShotState::new(record, true);
+    let mut st = ShotState::new(ShotMode::Region, record, true);
     st.tool_hover = match hover {
         1 => Some(Tool::Mode(ShotMode::Window)),
         2 => Some(Tool::Capture),
         3 => Some(Tool::Close),
+        4 => Some(Tool::Delay(5)),
         _ => None,
     };
-    st.tool_pressed = pressed.then_some(Tool::Mode(ShotMode::Area));
+    if hover == 4 {
+        st.delay = 3;
+        st.menu = Some(1);
+        st.focus = Some(Tool::Timer);
+    }
+    st.tool_pressed = pressed.then_some(Tool::Mode(ShotMode::Region));
     let (x, y, sw, sh) = (w / 4, h / 5, w / 2, h / 2);
     canvas.rect(0, 0, w, y, PICK_SCRIM);
     canvas.rect(0, y + sh, w, h - y - sh, PICK_SCRIM);
@@ -529,6 +723,46 @@ pub(super) fn gallery_scene(canvas: &mut Canvas, text: Option<&crate::text::Text
     canvas.rect(x + sw, y, w - x - sw, sh, PICK_SCRIM);
     paint_selection(canvas, text, (x, y, sw, sh), true, Some(canvas.scale));
     paint_toolbar(canvas, text, (w, h), &st);
+}
+
+/// The countdown's disc for the gallery (and its painting): `seconds` in
+/// the middle of a `d`×`d` surface.
+pub(super) fn paint_countdown(canvas: &mut Canvas, text: Option<&crate::text::Text>, d: i32, seconds: u32) {
+    let r = f64::from(d) / 2.0;
+    theme::popover_round(canvas, 0.0, 0.0, f64::from(d), f64::from(d), r);
+    canvas.ring(r, r, r - 6.0, 3.0, accent());
+    let words = seconds.to_string();
+    let px = 40.0;
+    let tw = text.map_or(20.0, |t| t.width(&words, px));
+    label(text, canvas, &words, (r as f32) - tw / 2.0, baseline(text, 0, d, px), px, FG, tw + 1.0);
+}
+
+/// The frozen screen's part on a monitor at `origin` (layout), `w`×`h`
+/// logical px at `scale`, as a buffer's ARGB8888 bytes (premultiplied):
+/// (physical width, height, bytes). Nearest pixel when the scales differ.
+pub(super) fn frozen_view(frozen: &Frozen, origin: (i32, i32), (w, h): (usize, usize), scale: f64) -> (usize, usize, Vec<u8>) {
+    let (pw, ph) = (physical(w, scale), physical(h, scale));
+    let fs = frozen.scale();
+    let mut out = vec![0u8; pw * ph * 4];
+    let index = |logical_origin: i32, frozen_origin: i32, p: usize, max: u32| {
+        let at = f64::from(logical_origin) + (p as f64 + 0.5) / scale;
+        let i = ((at - f64::from(frozen_origin)) * fs).floor();
+        (i >= 0.0 && i < f64::from(max)).then_some(i as usize)
+    };
+    let xs: Vec<Option<usize>> = (0..pw).map(|px| index(origin.0, frozen.area.x, px, frozen.width)).collect();
+    let fw = frozen.width as usize;
+    for py in 0..ph {
+        let Some(iy) = index(origin.1, frozen.area.y, py, frozen.height) else { continue };
+        let row = &mut out[py * pw * 4..(py + 1) * pw * 4];
+        for (px, ix) in xs.iter().enumerate() {
+            let Some(ix) = ix else { continue };
+            let s = (iy * fw + ix) * 4;
+            let [r, g, b, a] = [frozen.rgba[s], frozen.rgba[s + 1], frozen.rgba[s + 2], frozen.rgba[s + 3]];
+            let pm = |c: u8| ((u16::from(c) * u16::from(a) + 127) / 255) as u8;
+            row[px * 4..px * 4 + 4].copy_from_slice(&[pm(b), pm(g), pm(r), a]);
+        }
+    }
+    (pw, ph, out)
 }
 
 /// The rectangle between two points.
@@ -540,12 +774,13 @@ impl Ui {
     pub(super) fn screenshot_job(&mut self, job: Job) {
         match job {
             Job::Capture { target, cursor, file, reply } => self.capture(target, cursor, file, reply),
-            Job::Pick { mode, reply } => self.open_picker(mode, reply),
+            Job::Pick { mode, frozen, reply } => self.open_picker(mode, frozen, reply),
             Job::Flash(area) => self.flash(area),
             Job::Copy(file) => match self.screenshots.as_ref().filter(|m| m.version() >= 2) {
                 Some(manager) => manager.copy_image(file.as_fd()),
                 None => tracing::info!("compositor cannot take the clipboard; screenshot not copied"),
             },
+            Job::Countdown { seconds, reply } => self.start_countdown(seconds, reply),
         }
     }
 
@@ -570,7 +805,12 @@ impl Ui {
         let cursor = if cursor { Cursor::Shown } else { Cursor::Hidden };
         let data = FrameData { reply: Mutex::new(Some(reply)), _file: file };
         let qh = &self.qh;
-        if matches!(target, Target::WindowAt(..)) && manager.version() < 4 {
+        let needs = match target {
+            Target::WindowAt(..) => 4,
+            Target::PointerOutput => 9,
+            _ => 1,
+        };
+        if manager.version() < needs {
             if let Some(reply) = data.reply.lock().unwrap().take() {
                 let _ = reply.send(Err(CaptureError::Unavailable));
             }
@@ -582,6 +822,7 @@ impl Ui {
             Target::Window { .. } => manager.capture_window(cursor, fd.as_fd(), qh, data),
             Target::Area(a) => manager.capture_area(a.x, a.y, a.width, a.height, cursor, fd.as_fd(), qh, data),
             Target::WindowAt(x, y) => manager.capture_window_at(x, y, cursor, fd.as_fd(), qh, data),
+            Target::PointerOutput => manager.capture_pointer_output(cursor, fd.as_fd(), qh, data),
         };
     }
 
@@ -591,7 +832,7 @@ impl Ui {
         self.output_state.info(output).and_then(|i| i.logical_position)
     }
 
-    fn open_picker(&mut self, mode: PickMode, reply: oneshot::Sender<Picked>) {
+    fn open_picker(&mut self, mode: PickMode, frozen: Option<Arc<Frozen>>, reply: oneshot::Sender<Picked>) {
         if self.picker.is_some() || self.lock.session.is_some() {
             let _ = reply.send(Picked::Busy);
             return;
@@ -612,18 +853,28 @@ impl Ui {
             layer.set_size(0, 0);
             layer.commit();
             let overlay = Overlay { layer, width: 0, height: 0, configured: false, hits: Vec::new(), state: () };
-            views.push(PickView { overlay, origin });
+            views.push(PickView { overlay, origin, background: None });
         }
         if views.is_empty() {
             let _ = reply.send(Picked::Cancelled);
             return;
         }
-        tracing::debug!(?mode, monitors = views.len(), "picker open");
+        tracing::debug!(?mode, monitors = views.len(), frozen = frozen.is_some(), "picker open");
         let shot = match mode {
-            PickMode::Ui { record, allow_record } => ShotState::new(record, allow_record),
-            _ => ShotState::new(false, false),
+            PickMode::Overlay { kind, record, allow_record, pointer, delay } => {
+                let mut st = ShotState::new(ShotMode::of(kind), record, allow_record);
+                st.pointer = pointer;
+                // The timer's choice at or above it (at most its longest).
+                st.delay = TIMER_CHOICES.iter().copied().find(|&d| d >= delay).unwrap_or(TIMER_CHOICES[TIMER_CHOICES.len() - 1]);
+                if st.record && st.mode == ShotMode::Window {
+                    st.mode = ShotMode::Region;
+                }
+                st
+            }
+            PickMode::Direct(kind) => ShotState::new(ShotMode::of(kind), false, false),
+            _ => ShotState::new(ShotMode::Region, false, false),
         };
-        self.picker = Some(Picker { mode, reply: Some(reply), views, drag: None, shot, point: None, keyboard: false });
+        self.picker = Some(Picker { mode, reply: Some(reply), views, drag: None, shot, point: None, keyboard: false, frozen });
     }
 
     /// Close the picker with `result`; its surfaces are gone before the
@@ -657,6 +908,15 @@ impl Ui {
         owns
     }
 
+    /// The window a pick in Window mode takes: the clicked or keyboard's
+    /// one, else the one under the pointer.
+    fn picked_window(&self) -> Option<Shot> {
+        let st = &self.picker.as_ref()?.shot;
+        let at = st.window.or(st.hover)?;
+        let (x, y, w, h) = self.window_rect_at(at.0, at.1)?;
+        Some(Shot::Window { rect: Area::new(x, y, w, h), at })
+    }
+
     fn draw_pick_view(&mut self, index: usize) {
         let Some(picker) = self.picker.as_ref() else { return };
         let view = &picker.views[index];
@@ -665,32 +925,60 @@ impl Ui {
             return;
         }
         let scale = self.scales.of(view.overlay.layer.wl_surface());
-        let window_rect = picker.shot.window.or(picker.shot.hover).and_then(|(px, py)| self.window_rect_at(px, py));
-        let Ok((buffer, data)) = self.buffers.create_buffer(view.overlay.layer.wl_surface(), Ui::redraw_picker, physical(w, scale) as i32, physical(h, scale) as i32, (physical(w, scale) * 4) as i32, wl_shm::Format::Argb8888) else {
+        // The frozen screen under it, made once for the buffer's size.
+        let (pw, ph) = (physical(w, scale), physical(h, scale));
+        if let Some(frozen) = picker.frozen.clone().filter(|_| view.background.as_ref().is_none_or(|b| (b.0, b.1) != (pw, ph))) {
+            let background = frozen_view(&frozen, view.origin, (w, h), scale);
+            if let Some(picker) = self.picker.as_mut() {
+                picker.views[index].background = Some(background);
+            }
+        }
+        let Some(picker) = self.picker.as_ref() else { return };
+        let view = &picker.views[index];
+        let shot_mode = picker.shot_mode();
+        let overlay_ui = picker.overlay();
+        let window_rect = match shot_mode {
+            Some(ShotMode::Window) => picker.shot.window.or(picker.shot.hover).and_then(|(px, py)| self.window_rect_at(px, py)),
+            _ => None,
+        };
+        let Ok((buffer, data)) = self.buffers.create_buffer(view.overlay.layer.wl_surface(), Ui::redraw_picker, pw as i32, ph as i32, (pw * 4) as i32, wl_shm::Format::Argb8888) else {
             return;
         };
+        let frozen_bg = view.background.as_ref().filter(|b| b.2.len() == data.len());
+        if let Some(bg) = frozen_bg {
+            data.copy_from_slice(&bg.2);
+        }
         let mut canvas = Canvas::scaled(data, w, h, scale);
-        canvas.fill(0x00000000);
-        let is_ui = matches!(picker.mode, PickMode::Ui { .. });
+        if frozen_bg.is_none() {
+            canvas.fill(0x00000000);
+        }
         // The part left undimmed (and outlined), in this view.
-        let clear: Option<(i32, i32, i32, i32)> = match (picker.drag.as_ref().filter(|d| d.view == index), is_ui, picker.shot.mode) {
-            (Some(drag), _, _) => {
+        let clear: Option<(i32, i32, i32, i32)> = match (picker.drag.as_ref().filter(|d| d.view == index), shot_mode) {
+            (Some(drag), _) => {
                 let (x, y, sw, sh) = span(drag.start, drag.now);
                 Some((x as i32, y as i32, sw.round() as i32, sh.round() as i32))
             }
-            (None, true, ShotMode::Area) => picker.shot.selection.filter(|(v, _)| *v == index).map(|(_, (x, y, sw, sh))| (x as i32, y as i32, sw.round() as i32, sh.round() as i32)),
-            (None, true, ShotMode::Window) => window_rect.map(|(x, y, ww, wh)| (x - view.origin.0, y - view.origin.1, ww, wh)),
-            // The area picker's selection made with the arrow keys.
-            (None, false, _) if picker.mode == PickMode::Area => picker.shot.selection.filter(|(v, _)| *v == index).map(|(_, (x, y, sw, sh))| (x as i32, y as i32, sw.round() as i32, sh.round() as i32)),
+            (None, Some(ShotMode::Region)) | (None, None) if picker.mode != PickMode::Point && picker.mode != PickMode::Window => {
+                picker.shot.selection.filter(|(v, _)| *v == index).map(|(_, (x, y, sw, sh))| (x as i32, y as i32, sw.round() as i32, sh.round() as i32))
+            }
+            (None, Some(ShotMode::Window)) => window_rect.map(|(x, y, ww, wh)| (x - view.origin.0, y - view.origin.1, ww, wh)),
             _ => None,
         };
         // The point the arrow keys move (pickers of a point or a window).
-        let key_point = picker.point.filter(|(v, _)| *v == index && (!is_ui || picker.shot.mode == ShotMode::Window)).map(|(_, (px, py))| (px as i32, py as i32));
-        let screen_mode = is_ui && picker.shot.mode == ShotMode::Screen;
+        let key_point = picker
+            .point
+            .filter(|(v, _)| *v == index && matches!(picker.mode, PickMode::Point | PickMode::Window) || shot_mode == Some(ShotMode::Window) && picker.point.is_some_and(|(v, _)| v == index))
+            .map(|(_, (px, py))| (px as i32, py as i32));
+        let screen_mode = shot_mode == Some(ShotMode::Screen);
         match clear {
             _ if screen_mode => {
-                for (rx, ry, rw, rh) in [(0, 0, w as i32, 2), (0, h as i32 - 2, w as i32, 2), (0, 0, 2, h as i32), (w as i32 - 2, 0, 2, h as i32)] {
-                    canvas.rect(rx, ry, rw, rh, accent());
+                // The monitor that will be taken, outlined; the others dim.
+                if picker.shot.view == Some(index) {
+                    for (rx, ry, rw, rh) in [(0, 0, w as i32, 3), (0, h as i32 - 3, w as i32, 3), (0, 0, 3, h as i32), (w as i32 - 3, 0, 3, h as i32)] {
+                        canvas.rect(rx, ry, rw, rh, accent());
+                    }
+                } else {
+                    canvas.rect(0, 0, w as i32, h as i32, PICK_SCRIM);
                 }
             }
             Some((x, y, sw, sh)) => {
@@ -698,10 +986,11 @@ impl Ui {
                 canvas.rect(0, (y + sh).max(0), w as i32, h as i32 - (y + sh).max(0), PICK_SCRIM);
                 canvas.rect(0, y.max(0), x.max(0), sh.min(h as i32), PICK_SCRIM);
                 canvas.rect((x + sw).max(0), y.max(0), w as i32 - (x + sw).max(0), sh.min(h as i32), PICK_SCRIM);
-                // An area of the screenshot UI can be adjusted: handles, and
+                // A region of the overlay can be adjusted: handles, and
                 // its size in pixels.
-                let area = is_ui && picker.shot.mode == ShotMode::Area;
-                paint_selection(&mut canvas, self.text.as_ref(), (x, y, sw, sh), area, if area || !is_ui { Some(scale) } else { None });
+                let area = overlay_ui && picker.shot.mode == ShotMode::Region;
+                let sized = area || shot_mode != Some(ShotMode::Window);
+                paint_selection(&mut canvas, self.text.as_ref(), (x, y, sw, sh), area, if sized { Some(scale) } else { None });
             }
             None => canvas.rect(0, 0, w as i32, h as i32, PICK_SCRIM),
         }
@@ -713,18 +1002,20 @@ impl Ui {
         let mut nodes = Vec::new();
         if index == 0 && picker.keyboard {
             // What the arrow keys picked, announced as it changes.
-            let area_mode = matches!(picker.mode, PickMode::Area) || (is_ui && picker.shot.mode == ShotMode::Area);
-            let said = if area_mode {
-                picker.shot.selection.map(|(v, (x, y, sw, sh))| {
+            let said = match shot_mode {
+                Some(ShotMode::Region) | None if matches!(picker.mode, PickMode::Area | PickMode::Overlay { .. } | PickMode::Direct(Kind::Region)) => picker.shot.selection.map(|(v, (x, y, sw, sh))| {
                     let o = picker.views[v].origin;
                     let r = crate::a11y::Rect::new(x as i32, y as i32, sw.round() as i32, sh.round() as i32);
                     (keyboard_said((o.0 + r.x, o.1 + r.y), Some((r.w, r.h))), r)
-                })
-            } else {
-                picker.point.map(|(v, (px, py))| {
+                }),
+                Some(ShotMode::Screen) => picker.shot.view.map(|v| {
+                    let a = picker.views[v].area();
+                    (helix_i18n::trf!("Screen at {x}, {y}: {w} × {h}", x = a.x, y = a.y, w = a.width, h = a.height), crate::a11y::Rect::new(0, 0, a.width, a.height))
+                }),
+                _ => picker.point.map(|(v, (px, py))| {
                     let o = picker.views[v].origin;
                     (keyboard_said((o.0 + px as i32, o.1 + py as i32), None), crate::a11y::Rect::new(px as i32 - 4, py as i32 - 4, 9, 9))
-                })
+                }),
             };
             if let Some((said, r)) = said {
                 nodes.push(crate::a11y::Node::label(said).id("keyboard").at(r).live());
@@ -732,10 +1023,10 @@ impl Ui {
         }
         if index == 0 {
             let text = self.text.as_ref();
-            // The pickers' hint (the screenshot UI's keys are in its
-            // buttons' tooltips instead).
-            if !is_ui {
-                let message = hint(picker.mode);
+            // The pickers' hint (the overlay's keys are in its buttons'
+            // tooltips and descriptions; its hint is only announced).
+            let message = hint(picker.mode);
+            if !overlay_ui {
                 let tw = text.map_or(0.0, |t| t.width(message, size::LABEL)) as i32;
                 let (bw, bh) = (tw + 32, 36);
                 let bx = (w as i32 - bw) / 2;
@@ -743,13 +1034,15 @@ impl Ui {
                 label(text, &mut canvas, message, (bx + 16) as f32, baseline(text, 24, bh, size::LABEL), size::LABEL, FG, tw as f32 + 1.0);
                 // Announced when the picker opens: how to pick with keys.
                 nodes.push(crate::a11y::Node::label(message).id("hint").at(crate::a11y::Rect::new(bx, 24, bw, bh)).live());
+            } else {
+                nodes.push(crate::a11y::Node::label(message).id("hint").at(crate::a11y::Rect::new(0, 0, 1, 1)).live());
             }
-            if let (true, Some((x, y, sw, sh))) = (is_ui && picker.shot.mode != ShotMode::Screen, clear) {
-                // The area or window that will be captured.
+            if let (true, Some((x, y, sw, sh))) = (overlay_ui && shot_mode != Some(ShotMode::Screen), clear) {
+                // The region or window that will be captured.
                 let what = helix_i18n::trf!("Selected: {w} × {h}", w = sw, h = sh);
                 nodes.push(crate::a11y::Node::label(what).id("selection").at(crate::a11y::Rect::new(x, y, sw, sh)));
             }
-            if is_ui {
+            if overlay_ui {
                 let (placed, node) = paint_toolbar(&mut canvas, text, (w as i32, h as i32), &picker.shot);
                 tools = placed;
                 nodes.push(node);
@@ -788,37 +1081,73 @@ impl Ui {
             .map(|g| (g.0, g.1, g.2, g.3))
     }
 
-    /// The screenshot UI's toolbar or a key changed something.
+    /// What the overlay's Capture takes now (nothing yet: `None`).
+    fn shot_target(&self) -> Option<Shot> {
+        let picker = self.picker.as_ref()?;
+        let st = &picker.shot;
+        match picker.shot_mode()? {
+            ShotMode::Screen => Some(Shot::Output(picker.views[st.view.unwrap_or(0)].area())),
+            ShotMode::Region => st.selection.map(|(view, (x, y, w, h))| {
+                let origin = picker.views[view].origin;
+                Shot::Area(Area::new(origin.0 + x.round() as i32, origin.1 + y.round() as i32, w.round() as i32, h.round() as i32))
+            }),
+            ShotMode::Window => self.picked_window(),
+        }
+    }
+
+    /// Finish with `target` as the overlay's or the direct pick's choice.
+    fn finish_shot(&mut self, target: Shot) {
+        let Some(picker) = self.picker.as_ref() else { return };
+        let st = &picker.shot;
+        let (record, pointer, delay) = (st.record, st.pointer, if st.record { 0 } else { st.delay });
+        if record && matches!(target, Shot::Window { .. }) {
+            return;
+        }
+        self.finish_pick(Picked::Shot { target, record, pointer, delay });
+    }
+
+    /// The overlay's toolbar or a key changed something.
     fn shot_tool(&mut self, tool: Tool) {
         let Some(picker) = self.picker.as_mut() else { return };
         let st = &mut picker.shot;
+        if !matches!(tool, Tool::Timer | Tool::Delay(_)) {
+            st.menu = None;
+        }
         match tool {
             Tool::Mode(ShotMode::Window) if st.record => {}
-            Tool::Mode(mode) => st.mode = mode,
+            Tool::Mode(mode) => {
+                st.mode = mode;
+                if mode == ShotMode::Screen && st.view.is_none() {
+                    st.view = Some(0);
+                }
+            }
             Tool::Record(on) if st.allow_record => {
                 st.record = on;
                 if on && st.mode == ShotMode::Window {
-                    st.mode = ShotMode::Area;
+                    st.mode = ShotMode::Region;
                 }
             }
             Tool::Record(_) => {}
             Tool::Pointer => st.pointer = !st.pointer,
+            Tool::Annotate => st.annotate = !st.annotate,
+            Tool::Timer if st.record => {}
+            Tool::Timer => {
+                st.menu = match st.menu {
+                    Some(_) => None,
+                    None => Some(TIMER_CHOICES.iter().position(|&d| d == st.delay).unwrap_or(0)),
+                };
+            }
+            Tool::Delay(seconds) => {
+                st.delay = seconds;
+                st.menu = None;
+            }
             Tool::Close => {
                 self.finish_pick(Picked::Cancelled);
                 return;
             }
             Tool::Capture => {
-                let target = match st.mode {
-                    ShotMode::Screen => Some(Shot::Screen),
-                    ShotMode::Area => st.selection.map(|(view, (x, y, w, h))| {
-                        let origin = picker.views[view].origin;
-                        Shot::Area(Area::new(origin.0 + x.round() as i32, origin.1 + y.round() as i32, w.round() as i32, h.round() as i32))
-                    }),
-                    ShotMode::Window => st.window.map(|(x, y)| Shot::WindowAt(x, y)),
-                };
-                if let Some(target) = target {
-                    let (record, pointer) = (st.record, st.pointer);
-                    self.finish_pick(Picked::Shot { target, record, pointer });
+                if let Some(target) = self.shot_target() {
+                    self.finish_shot(target);
                 }
                 return;
             }
@@ -826,22 +1155,27 @@ impl Ui {
         self.redraw_picker();
     }
 
+    /// The monitor view under `surface`, if it is one of the picker's.
+    fn pick_view_of(&self, surface: &wl_surface::WlSurface) -> Option<usize> {
+        self.picker.as_ref()?.views.iter().position(|v| v.overlay.layer.wl_surface() == surface)
+    }
+
     /// Pointer input on the picker; true if the event was for it.
     pub(super) fn picker_pointer(&mut self, event: &PointerEvent) -> bool {
+        let Some(index) = self.pick_view_of(&event.surface) else { return false };
         let Some(picker) = self.picker.as_mut() else { return false };
-        let Some(index) = picker.views.iter().position(|v| v.overlay.layer.wl_surface() == &event.surface) else {
-            return false;
-        };
         let origin = picker.views[index].origin;
-        let mode = picker.mode;
-        let ui = matches!(mode, PickMode::Ui { .. });
         if matches!(event.kind, PointerEventKind::Press { .. }) {
             // The pointer took over: its drags are not read out.
             picker.keyboard = false;
         }
         let layout = (origin.0 + event.position.0.floor() as i32, origin.1 + event.position.1.floor() as i32);
-        if ui {
-            let (x, y) = event.position;
+        let Some(shot_mode) = picker.shot_mode() else {
+            return self.plain_picker_pointer(event, index);
+        };
+        let overlay_ui = picker.overlay();
+        let (x, y) = event.position;
+        if overlay_ui {
             // The toolbar: lit under the pointer, a click on release.
             let tool = (index == 0).then(|| picker.shot.tools.iter().find(|(r, _)| r.contains(x, y)).map(|(_, t)| *t)).flatten();
             let st = &mut picker.shot;
@@ -857,80 +1191,119 @@ impl Ui {
             if on_tools && matches!(event.kind, PointerEventKind::Press { .. } | PointerEventKind::Release { .. }) {
                 return true;
             }
-            let Some(picker) = self.picker.as_mut() else { return true };
-            // Moving or resizing the selection.
-            if let Some(edit) = picker.shot.edit.as_ref() {
-                let bounds = { let v = &picker.views[edit.view].overlay; (f64::from(v.width), f64::from(v.height)) };
-                let moved = grip_drag(edit.start, edit.grip, (x - edit.from.0, y - edit.from.1), bounds);
-                let view = edit.view;
-                match event.kind {
-                    PointerEventKind::Motion { .. } => {
-                        picker.shot.selection = Some((view, moved));
-                        self.draw_pick_view(view);
-                    }
-                    PointerEventKind::Release { button: BTN_LEFT, .. } => {
-                        picker.shot.selection = Some((view, moved));
-                        picker.shot.edit = None;
-                        self.draw_pick_view(view);
-                    }
-                    _ => {}
-                }
+            // A press elsewhere closes the timer menu.
+            if let Some(picker) = self.picker.as_mut().filter(|p| p.shot.menu.is_some() && matches!(event.kind, PointerEventKind::Press { .. })) {
+                picker.shot.menu = None;
+                self.redraw_picker();
                 return true;
             }
+        }
+        let Some(picker) = self.picker.as_mut() else { return true };
+        // Moving or resizing the overlay's selection.
+        if let Some(edit) = picker.shot.edit.as_ref() {
+            let bounds = {
+                let v = &picker.views[edit.view].overlay;
+                (f64::from(v.width), f64::from(v.height))
+            };
+            let moved = grip_drag(edit.start, edit.grip, (x - edit.from.0, y - edit.from.1), bounds);
+            let view = edit.view;
             match event.kind {
-                PointerEventKind::Press { button: BTN_RIGHT, .. } => self.finish_pick(Picked::Cancelled),
-                PointerEventKind::Press { button: BTN_LEFT, .. } => {
-                    // A press on the selection's handles or inside it takes
-                    // it; elsewhere it starts a new one.
-                    let grip = picker.shot.selection.filter(|(v, _)| *v == index && picker.shot.mode == ShotMode::Area).and_then(|(_, sel)| grip_at(sel, (x, y)).map(|g| (g, sel)));
-                    if let Some((grip, sel)) = grip {
-                        picker.shot.edit = Some(Edit { view: index, grip, from: (x, y), start: sel });
-                        return true;
-                    }
-                    match picker.shot.mode {
-                        ShotMode::Area => {
-                            picker.drag = Some(Drag { view: index, start: event.position, now: event.position });
-                            self.draw_pick_view(index);
-                        }
-                        ShotMode::Window => {
-                            if self.window_rect_at(layout.0, layout.1).is_some() {
-                                if let Some(p) = self.picker.as_mut() {
-                                    p.shot.window = Some(layout);
-                                }
-                                self.redraw_picker();
-                            }
-                        }
-                        ShotMode::Screen => {}
-                    }
-                }
                 PointerEventKind::Motion { .. } => {
-                    if let Some(drag) = picker.drag.as_mut() {
-                        drag.now = event.position;
-                        let view = drag.view;
-                        self.draw_pick_view(view);
-                    } else if picker.shot.mode == ShotMode::Window && picker.shot.window.is_none() {
-                        let before = picker.shot.hover.and_then(|(x, y)| self.window_rect_at(x, y));
-                        let after = self.window_rect_at(layout.0, layout.1);
-                        if let Some(p) = self.picker.as_mut() {
-                            p.shot.hover = Some(layout);
-                        }
-                        if before != after {
-                            self.redraw_picker();
-                        }
-                    }
+                    picker.shot.selection = Some((view, moved));
+                    self.draw_pick_view(view);
                 }
                 PointerEventKind::Release { button: BTN_LEFT, .. } => {
-                    let Some(drag) = picker.drag.take() else { return true };
-                    let (x, y, w, h) = span(drag.start, event.position);
-                    if w >= MIN_DRAG && h >= MIN_DRAG {
-                        picker.shot.selection = Some((drag.view, (x, y, w, h)));
-                    }
-                    self.redraw_picker();
+                    picker.shot.selection = Some((view, moved));
+                    picker.shot.edit = None;
+                    self.draw_pick_view(view);
                 }
                 _ => {}
             }
             return true;
         }
+        match event.kind {
+            PointerEventKind::Press { button: BTN_RIGHT, .. } => self.finish_pick(Picked::Cancelled),
+            PointerEventKind::Press { button: BTN_LEFT, .. } => match shot_mode {
+                ShotMode::Region => {
+                    // A press on the overlay selection's handles or inside
+                    // it takes it; elsewhere it starts a new one.
+                    let grip = picker.shot.selection.filter(|(v, _)| *v == index && overlay_ui).and_then(|(_, sel)| grip_at(sel, (x, y)).map(|g| (g, sel)));
+                    if let Some((grip, sel)) = grip {
+                        picker.shot.edit = Some(Edit { view: index, grip, from: (x, y), start: sel });
+                        return true;
+                    }
+                    picker.drag = Some(Drag { view: index, start: event.position, now: event.position });
+                    self.draw_pick_view(index);
+                }
+                // A click takes the window under it, or the monitor.
+                ShotMode::Window => {
+                    if let Some((wx, wy, ww, wh)) = self.window_rect_at(layout.0, layout.1) {
+                        self.finish_shot(Shot::Window { rect: Area::new(wx, wy, ww, wh), at: layout });
+                    }
+                }
+                ShotMode::Screen => {
+                    let area = picker.views[index].area();
+                    self.finish_shot(Shot::Output(area));
+                }
+            },
+            PointerEventKind::Enter { .. } | PointerEventKind::Motion { .. } => {
+                if let Some(drag) = picker.drag.as_mut() {
+                    drag.now = event.position;
+                    let view = drag.view;
+                    self.draw_pick_view(view);
+                    return true;
+                }
+                match shot_mode {
+                    ShotMode::Window => {
+                        let before = picker.shot.hover.and_then(|(x, y)| self.window_rect_at(x, y));
+                        let after = self.window_rect_at(layout.0, layout.1);
+                        if let Some(p) = self.picker.as_mut() {
+                            p.shot.hover = Some(layout);
+                            p.shot.window = None;
+                        }
+                        if before != after {
+                            self.redraw_picker();
+                        }
+                    }
+                    ShotMode::Screen => {
+                        if picker.shot.view != Some(index) {
+                            picker.shot.view = Some(index);
+                            self.redraw_picker();
+                        }
+                    }
+                    ShotMode::Region => {
+                        if let Some(p) = self.picker.as_mut() {
+                            p.shot.hover = Some(layout);
+                        }
+                    }
+                }
+            }
+            PointerEventKind::Release { button: BTN_LEFT, .. } => {
+                let Some(drag) = picker.drag.take() else { return true };
+                let (x, y, w, h) = span(drag.start, event.position);
+                if w >= MIN_DRAG && h >= MIN_DRAG {
+                    picker.shot.selection = Some((drag.view, (x, y, w, h)));
+                    if !overlay_ui {
+                        // A direct pick: taken when the drag ends.
+                        let origin = picker.views[drag.view].origin;
+                        let area = Area::new(origin.0 + x.round() as i32, origin.1 + y.round() as i32, w.round() as i32, h.round() as i32);
+                        self.finish_shot(Shot::Area(area));
+                        return true;
+                    }
+                }
+                self.redraw_picker();
+            }
+            _ => {}
+        }
+        true
+    }
+
+    /// Pointer input on an area, point or window picker (`SelectArea`,
+    /// `PickColor`, `PickWindow`).
+    fn plain_picker_pointer(&mut self, event: &PointerEvent, index: usize) -> bool {
+        let Some(picker) = self.picker.as_mut() else { return false };
+        let origin = picker.views[index].origin;
+        let mode = picker.mode;
         match event.kind {
             PointerEventKind::Press { button: BTN_RIGHT, .. } => self.finish_pick(Picked::Cancelled),
             PointerEventKind::Press { button: BTN_LEFT, .. } => {
@@ -975,7 +1348,7 @@ impl Ui {
             on_tool: index == 0 && (st.tool_pressed.is_some() || st.tools.iter().any(|(r, _)| r.contains(p.0, p.1))),
             editing: st.edit.as_ref().map(|e| e.grip),
             dragging: picker.drag.is_some(),
-            grip: st.selection.filter(|(v, _)| *v == index).and_then(|(_, sel)| grip_at(sel, p)),
+            grip: st.selection.filter(|(v, _)| *v == index && picker.overlay()).and_then(|(_, sel)| grip_at(sel, p)),
         };
         Some(cursor_for(picker.mode, st.mode, at))
     }
@@ -997,8 +1370,33 @@ impl Ui {
     /// Keys while the picker is open.
     pub(super) fn picker_key(&mut self, event: &KeyEvent) {
         let Some(picker) = self.picker.as_ref() else { return };
-        let ui = matches!(picker.mode, PickMode::Ui { .. });
-        let record = picker.shot.record;
+        let overlay_ui = picker.overlay();
+        let st = &picker.shot;
+        let (record, menu, focus) = (st.record, st.menu, st.focus);
+        // The timer menu, while open, has the arrows and Enter.
+        if let (true, Some(lit)) = (overlay_ui, menu) {
+            let n = TIMER_CHOICES.len();
+            let lit = match event.keysym {
+                Keysym::Up | Keysym::KP_Up => Some((lit + n - 1) % n),
+                Keysym::Down | Keysym::KP_Down => Some((lit + 1) % n),
+                Keysym::Home => Some(0),
+                Keysym::End => Some(n - 1),
+                Keysym::Return | Keysym::KP_Enter | Keysym::space => {
+                    self.shot_tool(Tool::Delay(TIMER_CHOICES[lit]));
+                    return;
+                }
+                Keysym::Escape | Keysym::Tab | Keysym::ISO_Left_Tab | Keysym::t | Keysym::T => {
+                    self.shot_tool(Tool::Timer);
+                    return;
+                }
+                _ => None,
+            };
+            if let (Some(lit), Some(picker)) = (lit, self.picker.as_mut()) {
+                picker.shot.menu = Some(lit);
+                self.redraw_picker();
+            }
+            return;
+        }
         let arrow = match event.keysym {
             Keysym::Left | Keysym::KP_Left => Some((-1.0, 0.0)),
             Keysym::Right | Keysym::KP_Right => Some((1.0, 0.0)),
@@ -1012,20 +1410,44 @@ impl Ui {
         }
         match event.keysym {
             Keysym::Escape => self.finish_pick(Picked::Cancelled),
-            Keysym::Return | Keysym::KP_Enter | Keysym::space if !ui => self.picker_confirm(),
-            Keysym::Return | Keysym::KP_Enter | Keysym::space if ui => self.shot_tool(Tool::Capture),
-            Keysym::s | Keysym::S if ui => self.shot_tool(Tool::Mode(ShotMode::Area)),
-            Keysym::c | Keysym::C if ui => self.shot_tool(Tool::Mode(ShotMode::Screen)),
-            Keysym::w | Keysym::W if ui => self.shot_tool(Tool::Mode(ShotMode::Window)),
-            Keysym::v | Keysym::V if ui => self.shot_tool(Tool::Record(!record)),
-            Keysym::p | Keysym::P if ui => self.shot_tool(Tool::Pointer),
+            Keysym::Tab | Keysym::ISO_Left_Tab if overlay_ui => self.picker_tab(event.keysym == Keysym::ISO_Left_Tab || self.mods.shift),
+            Keysym::Return | Keysym::KP_Enter | Keysym::space if overlay_ui => self.shot_tool(focus.unwrap_or(Tool::Capture)),
+            Keysym::Return | Keysym::KP_Enter | Keysym::space => self.picker_confirm(),
+            Keysym::r | Keysym::R | Keysym::s | Keysym::S if overlay_ui => self.shot_tool(Tool::Mode(ShotMode::Region)),
+            Keysym::c | Keysym::C if overlay_ui => self.shot_tool(Tool::Mode(ShotMode::Screen)),
+            Keysym::w | Keysym::W if overlay_ui => self.shot_tool(Tool::Mode(ShotMode::Window)),
+            Keysym::v | Keysym::V if overlay_ui => self.shot_tool(Tool::Record(!record)),
+            Keysym::p | Keysym::P if overlay_ui => self.shot_tool(Tool::Pointer),
+            Keysym::t | Keysym::T if overlay_ui => self.shot_tool(Tool::Timer),
+            Keysym::a | Keysym::A if overlay_ui && ANNOTATOR => self.shot_tool(Tool::Annotate),
             _ => {}
         }
     }
 
+    /// Tab (`back`: Shift+Tab) on the overlay: the keyboard moves along
+    /// the toolbar's buttons.
+    fn picker_tab(&mut self, back: bool) {
+        let Some(picker) = self.picker.as_mut() else { return };
+        let tools = picker.shot.focusable();
+        if tools.is_empty() {
+            return;
+        }
+        let n = tools.len();
+        let at = picker.shot.focus.and_then(|f| tools.iter().position(|t| *t == f));
+        let next = match (at, back) {
+            (None, false) => 0,
+            (None, true) => n - 1,
+            (Some(i), false) => (i + 1) % n,
+            (Some(i), true) => (i + n - 1) % n,
+        };
+        picker.shot.focus = Some(tools[next]);
+        self.redraw_picker();
+    }
+
     /// An arrow key (`unit` its direction) on the picker: the area is
-    /// moved (Ctrl: resized), or the point moved; the first one makes it
-    /// in the middle of the first monitor.
+    /// moved (Ctrl: resized), the point moved or the next monitor chosen;
+    /// the first one makes the area or point in the middle of the first
+    /// monitor.
     fn picker_arrow(&mut self, unit: (f64, f64)) {
         let (shift, ctrl, alt) = (self.mods.shift, self.mods.ctrl, self.mods.alt);
         let step = key_step(shift, alt);
@@ -1034,14 +1456,20 @@ impl Ui {
         if picker.drag.is_some() || picker.shot.edit.is_some() {
             return;
         }
-        let ui = matches!(picker.mode, PickMode::Ui { .. });
+        let shot_mode = picker.shot_mode();
         let bounds = |v: &PickView| (f64::from(v.overlay.width), f64::from(v.overlay.height));
-        let area = picker.mode == PickMode::Area || (ui && picker.shot.mode == ShotMode::Area);
-        if ui && picker.shot.mode == ShotMode::Screen {
-            return;
-        }
+        let area = picker.mode == PickMode::Area || shot_mode == Some(ShotMode::Region);
         picker.keyboard = true;
-        if area {
+        if shot_mode == Some(ShotMode::Screen) {
+            // Right and Down: the next monitor; Left and Up: the one before.
+            let n = picker.views.len();
+            let forward = unit.0 > 0.0 || unit.1 > 0.0;
+            picker.shot.view = Some(match picker.shot.view {
+                None => 0,
+                Some(v) if forward => (v + 1) % n,
+                Some(v) => (v + n - 1) % n,
+            });
+        } else if area {
             picker.shot.selection = Some(match picker.shot.selection {
                 Some((v, sel)) => (v, nudge_area(sel, d, ctrl, bounds(&picker.views[v]))),
                 None => (0, first_area(bounds(&picker.views[0]))),
@@ -1055,8 +1483,8 @@ impl Ui {
                 }
             };
             picker.point = Some((v, p));
-            if ui {
-                // The screenshot UI's Window mode: the window under the point.
+            if shot_mode == Some(ShotMode::Window) {
+                // The window under the point.
                 let origin = picker.views[v].origin;
                 let at = (origin.0 + p.0 as i32, origin.1 + p.1 as i32);
                 let on_window = self.window_rect_at(at.0, at.1).is_some();
@@ -1069,10 +1497,16 @@ impl Ui {
         self.redraw_picker();
     }
 
-    /// Enter on an area, point or window picker: what the arrow keys
-    /// picked.
+    /// Enter on an area, point or window picker or a direct pick: what the
+    /// arrow keys picked.
     fn picker_confirm(&mut self) {
         let Some(picker) = self.picker.as_ref() else { return };
+        if let PickMode::Direct(_) = picker.mode {
+            if let Some(target) = self.shot_target() {
+                self.finish_shot(target);
+            }
+            return;
+        }
         let picked = match picker.mode {
             PickMode::Area => picker.shot.selection.map(|(v, (x, y, w, h))| {
                 let o = picker.views[v].origin;
@@ -1082,10 +1516,102 @@ impl Ui {
                 let o = picker.views[v].origin;
                 Picked::Point(o.0 + x.floor() as i32, o.1 + y.floor() as i32)
             }),
-            PickMode::Ui { .. } => None,
+            PickMode::Overlay { .. } | PickMode::Direct(_) => None,
         };
         if let Some(picked) = picked {
             self.finish_pick(picked);
+        }
+    }
+
+    // ----- Countdown --------------------------------------------------------
+
+    /// Count down `seconds` on every monitor, then reply.
+    fn start_countdown(&mut self, seconds: u32, reply: oneshot::Sender<()>) {
+        // One countdown at a time: an earlier one ends now.
+        self.end_countdown();
+        let mut views = Vec::new();
+        for output in self.output_state.outputs() {
+            let surface = self.compositor.create_surface(&self.qh);
+            // Clicks go through to what is under it.
+            if let Ok(region) = smithay_client_toolkit::compositor::Region::new(&self.compositor) {
+                surface.set_input_region(Some(region.wl_region()));
+            }
+            let layer = self.layer_shell.create_layer_surface(&self.qh, surface, Layer::Overlay, Some("helix-countdown".to_owned()), Some(&output));
+            layer.set_anchor(Anchor::empty());
+            layer.set_exclusive_zone(-1);
+            layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+            layer.set_size(COUNTDOWN_D, COUNTDOWN_D);
+            layer.commit();
+            views.push(Overlay { layer, width: 0, height: 0, configured: false, hits: Vec::new(), state: () });
+        }
+        tracing::info!(seconds, "countdown");
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.countdown = Some(Countdown { id, views, left: seconds, reply: Some(reply) });
+        if let Some(handle) = &self.loop_handle {
+            let _ = handle.insert_source(Timer::from_duration(Duration::from_secs(1)), move |_, _, ui| {
+                // A later countdown has its own timer.
+                let Some(countdown) = ui.countdown.as_mut().filter(|c| c.id == id) else { return TimeoutAction::Drop };
+                countdown.left = countdown.left.saturating_sub(1);
+                if countdown.left == 0 {
+                    ui.end_countdown();
+                    return TimeoutAction::Drop;
+                }
+                ui.draw_countdowns();
+                TimeoutAction::ToDuration(Duration::from_secs(1))
+            });
+        }
+    }
+
+    /// Take the countdown away (its surfaces are destroyed before the
+    /// reply, so a capture asked for after it never shows it).
+    fn end_countdown(&mut self) {
+        let Some(mut countdown) = self.countdown.take() else { return };
+        let reply = countdown.reply.take();
+        drop(countdown);
+        tracing::info!("countdown over");
+        if let Some(reply) = reply {
+            let _ = reply.send(());
+        }
+    }
+
+    pub(super) fn countdown_configured(&mut self, layer: &LayerSurface, size: (u32, u32)) -> bool {
+        let Some(countdown) = self.countdown.as_mut() else { return false };
+        let Some(view) = countdown.views.iter_mut().find(|v| &v.layer == layer) else { return false };
+        view.width = if size.0 == 0 { COUNTDOWN_D } else { size.0 };
+        view.height = if size.1 == 0 { COUNTDOWN_D } else { size.1 };
+        view.configured = true;
+        self.draw_countdowns();
+        true
+    }
+
+    pub(super) fn countdown_closed(&mut self, layer: &LayerSurface) -> bool {
+        let Some(countdown) = self.countdown.as_mut() else { return false };
+        let before = countdown.views.len();
+        countdown.views.retain(|v| &v.layer != layer);
+        before != countdown.views.len()
+    }
+
+    fn draw_countdowns(&mut self) {
+        let Some(countdown) = self.countdown.as_ref() else { return };
+        let left = countdown.left;
+        for view in &countdown.views {
+            let (w, h) = (view.width as usize, view.height as usize);
+            if !view.configured || w == 0 || h == 0 {
+                continue;
+            }
+            let scale = self.scales.of(view.layer.wl_surface());
+            let Ok((buffer, data)) = self.buffers.create_buffer(view.layer.wl_surface(), Ui::draw_countdowns, physical(w, scale) as i32, physical(h, scale) as i32, (physical(w, scale) * 4) as i32, wl_shm::Format::Argb8888) else {
+                continue;
+            };
+            let mut canvas = Canvas::scaled(data, w, h, scale);
+            canvas.fill(0);
+            paint_countdown(&mut canvas, self.text.as_ref(), w.min(h) as i32, left);
+            let surface = view.layer.wl_surface();
+            self.scales.prepare(&self.qh, surface, w as i32, h as i32);
+            if buffer.attach_to(surface).is_ok() {
+                view.layer.commit();
+            }
         }
     }
 
@@ -1232,27 +1758,29 @@ mod grip_tests {
     /// a press picks no area.
     #[test]
     fn cursors() {
-        let ui = PickMode::Ui { record: false, allow_record: true };
+        let ui = PickMode::Overlay { kind: Kind::Region, record: false, allow_record: true, pointer: false, delay: 0 };
         let none = PointerAt::default();
-        assert_eq!(cursor_for(PickMode::Area, ShotMode::Area, none), CursorShape::Crosshair);
-        assert_eq!(cursor_for(PickMode::Point, ShotMode::Area, none), CursorShape::Crosshair);
-        assert_eq!(cursor_for(PickMode::Window, ShotMode::Area, none), CursorShape::Default);
-        assert_eq!(cursor_for(ui, ShotMode::Area, none), CursorShape::Crosshair);
+        assert_eq!(cursor_for(PickMode::Area, ShotMode::Region, none), CursorShape::Crosshair);
+        assert_eq!(cursor_for(PickMode::Point, ShotMode::Region, none), CursorShape::Crosshair);
+        assert_eq!(cursor_for(PickMode::Window, ShotMode::Region, none), CursorShape::Default);
+        assert_eq!(cursor_for(PickMode::Direct(Kind::Region), ShotMode::Region, none), CursorShape::Crosshair);
+        assert_eq!(cursor_for(PickMode::Direct(Kind::Output), ShotMode::Screen, none), CursorShape::Default);
+        assert_eq!(cursor_for(ui, ShotMode::Region, none), CursorShape::Crosshair);
         assert_eq!(cursor_for(ui, ShotMode::Screen, none), CursorShape::Default);
         assert_eq!(cursor_for(ui, ShotMode::Window, none), CursorShape::Default);
-        assert_eq!(cursor_for(ui, ShotMode::Area, PointerAt { on_tool: true, ..none }), CursorShape::Default);
-        assert_eq!(cursor_for(ui, ShotMode::Area, PointerAt { dragging: true, on_tool: true, ..none }), CursorShape::Crosshair, "a drag passing over the toolbar");
+        assert_eq!(cursor_for(ui, ShotMode::Region, PointerAt { on_tool: true, ..none }), CursorShape::Default);
+        assert_eq!(cursor_for(ui, ShotMode::Region, PointerAt { dragging: true, on_tool: true, ..none }), CursorShape::Crosshair, "a drag passing over the toolbar");
         let sel = (100.0, 100.0, 200.0, 100.0);
         let at = |p| PointerAt { grip: grip_at(sel, p), ..none };
-        assert_eq!(cursor_for(ui, ShotMode::Area, at((100.0, 100.0))), CursorShape::NwResize);
-        assert_eq!(cursor_for(ui, ShotMode::Area, at((200.0, 100.0))), CursorShape::NResize);
-        assert_eq!(cursor_for(ui, ShotMode::Area, at((300.0, 200.0))), CursorShape::SeResize);
-        assert_eq!(cursor_for(ui, ShotMode::Area, at((100.0, 150.0))), CursorShape::WResize);
-        assert_eq!(cursor_for(ui, ShotMode::Area, at((150.0, 130.0))), CursorShape::Move);
-        assert_eq!(cursor_for(ui, ShotMode::Area, at((500.0, 500.0))), CursorShape::Crosshair, "outside: a new area");
+        assert_eq!(cursor_for(ui, ShotMode::Region, at((100.0, 100.0))), CursorShape::NwResize);
+        assert_eq!(cursor_for(ui, ShotMode::Region, at((200.0, 100.0))), CursorShape::NResize);
+        assert_eq!(cursor_for(ui, ShotMode::Region, at((300.0, 200.0))), CursorShape::SeResize);
+        assert_eq!(cursor_for(ui, ShotMode::Region, at((100.0, 150.0))), CursorShape::WResize);
+        assert_eq!(cursor_for(ui, ShotMode::Region, at((150.0, 130.0))), CursorShape::Move);
+        assert_eq!(cursor_for(ui, ShotMode::Region, at((500.0, 500.0))), CursorShape::Crosshair, "outside: a new area");
         // While a handle is dragged its cursor stays, wherever the pointer is.
         let edit = PointerAt { editing: Some(Grip { left: false, right: true, top: false, bottom: false }), on_tool: true, ..none };
-        assert_eq!(cursor_for(ui, ShotMode::Area, edit), CursorShape::EResize);
+        assert_eq!(cursor_for(ui, ShotMode::Region, edit), CursorShape::EResize);
     }
 
     #[test]
@@ -1291,18 +1819,56 @@ mod grip_tests {
         assert_eq!(keyboard_said((639, 370), None), "Point at 639, 370");
     }
 
-    /// The toolbar has every button, each with its key on the
-    /// accessibility bus; Window cannot be chosen while recording.
+    /// The toolbar has every button, each named and with its key on the
+    /// accessibility bus; Window and the timer cannot be chosen while
+    /// recording; the timer menu lists its delays, the chosen one checked.
     #[test]
     fn toolbar() {
         let mut data = vec![0u8; 1280 * 720 * 4];
         let mut canvas = Canvas::scaled(&mut data, 1280, 720, 1.0);
-        let st = ShotState::new(true, true);
+        let mut st = ShotState::new(ShotMode::Region, true, true);
         let (placed, node) = paint_toolbar(&mut canvas, None, (1280, 720), &st);
         let tools: Vec<Tool> = placed.iter().map(|(_, t)| *t).collect();
-        assert_eq!(tools, [Tool::Mode(ShotMode::Area), Tool::Mode(ShotMode::Screen), Tool::Record(false), Tool::Record(true), Tool::Pointer, Tool::Capture, Tool::Close]);
-        assert_eq!(node.children.len(), 8);
-        assert!(node.children.iter().all(|c| c.description.starts_with("Key: ")));
+        assert_eq!(tools, [Tool::Mode(ShotMode::Region), Tool::Mode(ShotMode::Screen), Tool::Record(false), Tool::Record(true), Tool::Pointer, Tool::Capture, Tool::Close]);
+        assert_eq!(node.children.len(), 9);
+        assert!(node.children.iter().all(|c| c.description.starts_with("Key: ") && !c.name.is_empty()));
         assert!(placed.iter().all(|(r, _)| r.y + r.h <= 720 && r.x >= 0 && r.x + r.w <= 1280));
+
+        // A screenshot, the timer menu open on 5 s with 3 s chosen, the
+        // keyboard on the timer.
+        st = ShotState::new(ShotMode::Window, false, false);
+        st.delay = 3;
+        st.menu = Some(2);
+        st.focus = Some(Tool::Timer);
+        let (placed, node) = paint_toolbar(&mut canvas, None, (1280, 720), &st);
+        let tools: Vec<Tool> = placed.iter().map(|(_, t)| *t).collect();
+        assert_eq!(
+            tools,
+            [Tool::Mode(ShotMode::Region), Tool::Mode(ShotMode::Window), Tool::Mode(ShotMode::Screen), Tool::Pointer, Tool::Timer, Tool::Capture, Tool::Close, Tool::Delay(0), Tool::Delay(3), Tool::Delay(5), Tool::Delay(10)]
+        );
+        let names: Vec<&str> = node.children.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Region", "Window", "Screen", "Show Pointer", "Timer: 3 Seconds", "Capture", "Close", "Timer"]);
+        let timer = &node.children[4];
+        assert!(timer.focused, "the keyboard's button is focused");
+        let menu = &node.children[7];
+        let items: Vec<(&str, bool)> = menu.children.iter().map(|c| (c.name.as_str(), c.toggled == Some(true))).collect();
+        assert_eq!(items, [("No Timer", false), ("3 Seconds", true), ("5 Seconds", false), ("10 Seconds", false)]);
+        assert!(menu.children[2].focused, "the lit item");
+        assert_eq!(st.focusable(), Vec::<Tool>::new(), "not painted into the state here");
+    }
+
+    /// The frozen screen is copied into a monitor's buffer from its place
+    /// in the layout, premultiplied, at the monitor's scale.
+    #[test]
+    fn frozen_backgrounds() {
+        // Two 2×1 monitors side by side: red, green | blue, half-white.
+        let frozen = Frozen { area: Area::new(0, 0, 4, 1), width: 4, height: 1, rgba: vec![255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 128] };
+        let (w, h, px) = frozen_view(&frozen, (2, 0), (2, 1), 1.0);
+        assert_eq!((w, h), (2, 1));
+        assert_eq!(px, [255, 0, 0, 255, 128, 128, 128, 128], "BGRA, premultiplied");
+        // At scale 2 each pixel shows twice.
+        let (w, h, px) = frozen_view(&frozen, (0, 0), (2, 1), 2.0);
+        assert_eq!((w, h), (4, 2));
+        assert_eq!(&px[..16], &[0, 0, 255, 255, 0, 0, 255, 255, 0, 255, 0, 255, 0, 255, 0, 255]);
     }
 }

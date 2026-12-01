@@ -16,6 +16,8 @@ use helix_i18n::trf;
 pub(super) const ICON: i32 = 32;
 /// Icons are decoded at this many pixels, sharp up to scale 2.
 const ICON_PX: u32 = 64;
+/// A screenshot banner's image's height.
+const PREVIEW_H: i32 = 140;
 const LIST_PAD: i32 = 10;
 const BODY_PX: f32 = helix_draw::theme::size::LABEL;
 
@@ -235,8 +237,9 @@ impl Ui {
         let text_w = (banner_w() as i32 - 2 * BANNER_PAD - ICON - 12) as f32;
         let body = self.body_lines(banner, text_w, banner_lines(banner)) as i32;
         let buttons = if banner.buttons.is_empty() { 0 } else { 44 };
+        let preview = if banner.preview.is_some() { PREVIEW_H + 8 } else { 0 };
         let content = (heading_h() + body * body_line()).max(ICON + 4);
-        (BANNER_PAD + content + buttons + BANNER_PAD) as u32
+        (BANNER_PAD + content + preview + buttons + BANNER_PAD) as u32
     }
 
     pub(super) fn paint_banner(&mut self, view: &mut BannerView) {
@@ -278,6 +281,22 @@ impl Ui {
         view.hits.push((close, BannerHit::Close));
         for (rect, uri) in links {
             view.hits.push((rect, BannerHit::Link(uri)));
+        }
+        if let Some(path) = view.data.preview.clone() {
+            // A screenshot's image, fitted in the banner's width.
+            y += 8;
+            let (bx, bw) = (BANNER_PAD, w as i32 - 2 * BANNER_PAD);
+            // The icon's image (a PNG file decodes at its own size, so
+            // one decoding serves both).
+            if let Some(image) = super::source_icon(&mut self.icon_cache, IconSource::File(path), ICON_PX) {
+                let (iw, ih) = (image.width as f64, image.height as f64);
+                let s = (f64::from(bw) / iw).min(f64::from(PREVIEW_H) / ih);
+                let (pw, ph) = (iw * s, ih * s);
+                let (px, py) = (f64::from(bx) + (f64::from(bw) - pw) / 2.0, f64::from(y) + (f64::from(PREVIEW_H) - ph) / 2.0);
+                canvas.image(px, py, pw, ph, &image);
+                canvas.round_outline(px, py, pw, ph, 0.0, 1.0, theme::BORDER);
+            }
+            y += PREVIEW_H;
         }
         if !view.data.buttons.is_empty() {
             y += 8;
@@ -1102,7 +1121,7 @@ pub(super) mod tests {
     }
 
     pub(in crate::ui) fn note(id: u32, app: &str, app_id: &str) -> Banner {
-        Banner { id, app_name: app.into(), app_id: app_id.into(), summary: String::new(), body: String::new(), buttons: Vec::new(), icon: None, markup: false, expanded: false, arrived: arrived_ago(i64::from(id) * 420), critical: false }
+        Banner { id, app_name: app.into(), app_id: app_id.into(), summary: String::new(), body: String::new(), buttons: Vec::new(), icon: None, markup: false, expanded: false, arrived: arrived_ago(i64::from(id) * 420), critical: false, preview: None }
     }
 
     /// A list to look at: a group of chat messages, mail, an update.

@@ -11,7 +11,7 @@
     The global is only advertised to privileged clients (the shell the
     compositor launched itself).
   </description>
-  <interface name="helix_screenshot_manager_v1" version="8">
+  <interface name="helix_screenshot_manager_v1" version="9">
     <description summary="takes captures">
       Each request captures the scene as it is when the compositor handles
       the request, so surfaces the shell destroyed before sending it are
@@ -182,8 +182,18 @@
         Captures in progress are not affected.
       </description>
     </request>
+    <request name="capture_pointer_output" since="9">
+      <description summary="capture the monitor under the pointer">
+        As capture_area, for the whole of the monitor the pointer is on
+        (the primary monitor when it is on none). The shell does not know
+        where the pointer is unless it is over the shell's own surfaces.
+      </description>
+      <arg name="id" type="new_id" interface="helix_screenshot_frame_v1"/>
+      <arg name="cursor" type="uint" enum="cursor"/>
+      <arg name="fd" type="fd"/>
+    </request>
   </interface>
-  <interface name="helix_screenshot_frame_v1" version="8">
+  <interface name="helix_screenshot_frame_v1" version="9">
     <description summary="one capture">
       Receives exactly one done or failed event.
     </description>
@@ -248,7 +258,7 @@
       <description summary="destroy the object"/>
     </request>
   </interface>
-  <interface name="helix_agent_input_v1" version="8">
+  <interface name="helix_agent_input_v1" version="9">
     <description summary="an agent's synthetic input into one window">
       Requests are carried out in order, one at a time; each is answered
       with done once carried out, or the run ends with stopped (and
