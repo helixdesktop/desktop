@@ -5192,3 +5192,68 @@ msgstr "La comprobación de la contraseña está tardando demasiado. Inténtelo 
 #: crates/helix-shell/src/dock.rs:528
 msgid "starting"
 msgstr "iniciándose"
+
+#: crates/helix-shell/src/notifications.rs:335
+msgid "Copy"
+msgstr "Copiar"
+
+#: crates/helix-shell/src/notifications.rs:336
+msgid "Delete"
+msgstr "Eliminar"
+
+#: crates/helix-shell/src/notifications.rs:339
+msgid "Edit with {app}"
+msgstr "Editar con {app}"
+
+#: crates/helix-shell/src/notifications.rs:342
+msgid "Annotate"
+msgstr "Anotar"
+
+#: crates/helix-shell/src/screenshot.rs:636
+#: crates/helix-shell/src/screenshot.rs:639
+msgid "Cannot save {path}: {e}"
+msgstr "No se puede guardar {path}: {e}"
+
+#: crates/helix-shell/src/ui/capture.rs:399
+msgid "Click a screen, or arrows and Enter, to capture it · Esc to cancel"
+msgstr "Pulse en una pantalla, o flechas e Intro, para capturarla · Esc para cancelar"
+
+#: crates/helix-shell/src/ui/capture.rs:400
+msgid "R, W, C: region, window, screen · V: record · P: pointer · T: timer · Enter: capture · Esc: cancel"
+msgstr "R, W, C: región, ventana, pantalla · V: grabar · P: puntero · T: temporizador · Intro: capturar · Esc: cancelar"
+
+#: crates/helix-shell/src/ui/capture.rs:407
+msgid "No Timer"
+msgstr "Sin temporizador"
+
+#: crates/helix-shell/src/ui/capture.rs:408
+msgid "3 Seconds"
+msgstr "3 segundos"
+
+#: crates/helix-shell/src/ui/capture.rs:409
+msgid "5 Seconds"
+msgstr "5 segundos"
+
+#: crates/helix-shell/src/ui/capture.rs:410
+msgid "10 Seconds"
+msgstr "10 segundos"
+
+#: crates/helix-shell/src/ui/capture.rs:497
+msgid "Region"
+msgstr "Región"
+
+#: crates/helix-shell/src/ui/capture.rs:504
+msgid "Timer: {delay}"
+msgstr "Temporizador: {delay}"
+
+#: crates/helix-shell/src/ui/capture.rs:507
+msgid "Annotate Before Saving"
+msgstr "Anotar antes de guardar"
+
+#: crates/helix-shell/src/ui/capture.rs:629
+msgid "Timer"
+msgstr "Temporizador"
+
+#: crates/helix-shell/src/ui/capture.rs:1007
+msgid "Screen at {x}, {y}: {w} × {h}"
+msgstr "Pantalla en {x}, {y}: {w} × {h}"

@@ -448,6 +448,8 @@ fn screenshot_ui() {
     let text = Text::load();
     in_looks(&dir, "shot-area", (1280, 720), &mut |canvas, (w, h)| capture::gallery_scene(canvas, text.as_ref(), (w as i32, h as i32), false, 1, true));
     in_looks(&dir, "shot-record", (1280, 720), &mut |canvas, (w, h)| capture::gallery_scene(canvas, text.as_ref(), (w as i32, h as i32), true, 2, false));
+    in_looks(&dir, "shot-timer", (1280, 720), &mut |canvas, (w, h)| capture::gallery_scene(canvas, text.as_ref(), (w as i32, h as i32), false, 4, false));
+    in_looks(&dir, "shot-countdown", (96, 96), &mut |canvas, (w, h)| capture::paint_countdown(canvas, text.as_ref(), w.min(h) as i32, 3));
 }
 
 /// The rest of the shared look in every look (`look-…`): a banner with

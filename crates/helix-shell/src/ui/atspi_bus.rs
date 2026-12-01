@@ -586,11 +586,16 @@ async fn child() {
     shell.show("picker", picked(super::capture::keyboard_said((640, 360), None)));
     assert!(announced(&mut stream, "Point at 640, 360").await, "the point is announced");
 
-    // ----- The screenshot UI's tool bar.
+    // ----- The capture overlay's tool bar (its timer menu open).
     let tools = super::capture::a11y_sample_tools();
     shell.show("screenshot", window("Screenshot", true, tools));
     let w = client.window("Screenshot", |w| !w.children.is_empty()).await;
-    assert_eq!((w.named("Area").role.as_str(), w.named("Area").has(CHECKED)), ("radio button", true));
+    assert_eq!((w.named("Region").role.as_str(), w.named("Region").has(CHECKED)), ("radio button", true));
+    assert_eq!(w.named("Timer: No Timer").role, "push button");
+    let menu = w.named("Timer");
+    assert_eq!(menu.role, "menu");
+    let items: Vec<(&str, &str, bool)> = menu.children.iter().map(|c| (c.role.as_str(), c.name.as_str(), c.has(CHECKED))).collect();
+    assert_eq!(items, [("radio menu item", "No Timer", true), ("radio menu item", "3 Seconds", false)]);
     assert!(!w.named("Window").has(SENSITIVE), "Window cannot be picked while recording");
     assert_eq!((w.named("Show Pointer").role.as_str(), w.named("Show Pointer").has(PRESSED)), ("toggle button", true));
     assert_eq!(w.named("Start Recording").role, "push button");
@@ -669,7 +674,7 @@ async fn child() {
     shell.show("osd", osd("Volume 40%"));
     assert!(announced(&mut stream, "Volume 40%").await, "the new OSD is announced");
     // A notification banner: one announcement with all of it.
-    let banner = crate::notifications::Banner { id: 3, app_name: "Backups".into(), app_id: String::new(), summary: "Backup finished".into(), body: "All <b>12</b> files were copied.".into(), buttons: Vec::new(), icon: None, markup: true, expanded: false, arrived: 0, critical: false };
+    let banner = crate::notifications::Banner { id: 3, app_name: "Backups".into(), app_id: String::new(), summary: "Backup finished".into(), body: "All <b>12</b> files were copied.".into(), buttons: Vec::new(), icon: None, markup: true, expanded: false, arrived: 0, critical: false, preview: None };
     shell.show("banner", window("Notification", false, vec![Node::new(Role::Alert, &banner.summary).id("note:3"), super::atspi::banner_said(&banner)]));
     assert!(announced(&mut stream, "Backups: Backup finished. All 12 files were copied.").await, "the banner is announced");
     let w = client.window("Notification", |w| !w.children.is_empty()).await;

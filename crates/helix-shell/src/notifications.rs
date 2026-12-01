@@ -62,6 +62,8 @@ pub struct Banner {
     /// Critical urgency: shown above full-screen windows, which hide the
     /// others.
     pub critical: bool,
+    /// A screenshot's image, shown large under the text of its banner.
+    pub preview: Option<std::path::PathBuf>,
 }
 
 impl From<&Notification> for Banner {
@@ -78,6 +80,10 @@ impl From<&Notification> for Banner {
             expanded: crate::app_notify::force_expanded(&n.app_id),
             arrived: 0,
             critical: n.urgency == Urgency::Critical,
+            preview: match &n.origin {
+                Origin::Screenshot { path } if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) => Some(path.clone()),
+                _ => None,
+            },
         }
     }
 }
@@ -295,17 +301,55 @@ impl Center {
         Ok(())
     }
 
-    /// "Screenshot captured", for a screenshot the user took.
-    pub fn screenshot_captured(&self, path: std::path::PathBuf) -> u32 {
+    /// "Screenshot captured", for a screenshot the user took: saved at
+    /// `path` (if saved; its thumbnail then shows) and on the clipboard
+    /// when `copied`; on screen for `timeout` ms (-1: the default, 0:
+    /// until dismissed). A saved one has Open (clicking it), Show in Files,
+    /// Copy, Delete and, with `screenshot-edit-command` set, Edit with ….
+    pub fn screenshot_captured(&self, path: Option<std::path::PathBuf>, copied: bool, timeout: i32) -> u32 {
+        let body = match (&path, copied) {
+            (_, true) => tr("You can paste the image from the clipboard.").to_owned(),
+            (Some(path), false) => trf!("Saved as {name}.", name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+            (None, false) => String::new(),
+        };
+        let Some(path) = path else {
+            return self.post(Notification {
+                id: 0,
+                app_name: tr("Screenshot").into(),
+                summary: tr("Screenshot captured").into(),
+                body,
+                actions: Vec::new(),
+                has_default: false,
+                urgency: Urgency::Normal,
+                timeout: Notification::timeout_from(timeout, Urgency::Normal),
+                icon: Some(IconSource::Names(vec!["applets-screenshooter-symbolic".into(), "camera-photo-symbolic".into()])),
+                origin: Origin::Freedesktop { resident: false },
+                markup: false,
+                transient: false,
+                app_id: String::new(),
+            }, None);
+        };
+        let mut actions: Vec<(String, String)> = vec![
+            ("default".into(), tr("Open").into()),
+            ("show-in-files".into(), tr("Show in Files").into()),
+            ("copy".into(), tr("Copy").into()),
+            ("delete".into(), tr("Delete").into()),
+        ];
+        if let Some(editor) = crate::screenshot_edit::configured() {
+            actions.push(("edit".into(), trf!("Edit with {app}", app = editor.name)));
+        }
+        if crate::screenshot::ANNOTATOR {
+            actions.push(("annotate".into(), tr("Annotate").into()));
+        }
         self.post(Notification {
             id: 0,
             app_name: tr("Screenshot").into(),
             summary: tr("Screenshot captured").into(),
-            body: tr("You can paste the image from the clipboard.").into(),
-            actions: vec![("default".into(), tr("Open").into()), ("show-in-files".into(), tr("Show in Files").into())],
+            body,
+            actions,
             has_default: true,
             urgency: Urgency::Normal,
-            timeout: Notification::timeout_from(-1, Urgency::Normal),
+            timeout: Notification::timeout_from(timeout, Urgency::Normal),
             icon: Some(IconSource::File(path.clone())),
             origin: Origin::Screenshot { path },
             markup: false,
@@ -645,10 +689,26 @@ impl Center {
                 self.remove(id);
             }
             Origin::Screenshot { path } => {
-                if key == "show-in-files" {
-                    show_in_files(conn, path).await;
-                } else {
-                    open_uri(&gio::File::for_path(path).uri());
+                match key.as_str() {
+                    "show-in-files" => show_in_files(conn, path).await,
+                    "copy" => match std::fs::File::open(path) {
+                        Ok(file) => {
+                            let _ = self.ui.send(UiEvent::Screenshot(crate::screenshot::JobSlot::new(crate::screenshot::Job::Copy(file))));
+                        }
+                        Err(err) => tracing::info!(%err, "cannot copy the screenshot again"),
+                    },
+                    // Into the trash (the file manager can bring it back).
+                    "delete" => {
+                        let file = gio::File::for_path(path);
+                        if let Err(err) = file.trash(gio::Cancellable::NONE) {
+                            tracing::info!(%err, "cannot trash the screenshot; deleting it");
+                            if let Err(err) = std::fs::remove_file(path) {
+                                tracing::warn!(%err, "cannot delete the screenshot");
+                            }
+                        }
+                    }
+                    "edit" => crate::screenshot_edit::open(path),
+                    _ => open_uri(&gio::File::for_path(path).uri()),
                 }
                 self.remove(id);
             }

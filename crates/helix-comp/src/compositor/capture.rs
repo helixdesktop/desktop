@@ -853,6 +853,12 @@ impl Dispatch<HelixScreenshotManagerV1, ()> for Helix {
             Request::CaptureWindowWithFrame { id, cursor, fd } => (id, Target::Window { frame: true }, shown(cursor), fd),
             Request::CaptureWindowAt { id, x, y, cursor, fd } => (id, Target::WindowAt((x, y).into()), shown(cursor), fd),
             Request::CaptureWindowId { id, window, fd } => (id, Target::WindowId(window), false, fd),
+            Request::CapturePointerOutput { id, cursor, fd } => {
+                // The monitor under the pointer, as an area (an empty one,
+                // failed as invalid, when there is no monitor).
+                let area = state.pointer_output().and_then(|o| state.space.output_geometry(&o)).unwrap_or_default();
+                (id, Target::Area(area), shown(cursor), fd)
+            }
             Request::CopyImage { fd } => {
                 state.copy_image(fd);
                 return;

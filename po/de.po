@@ -5206,3 +5206,68 @@ msgstr "Die Passwortprüfung dauert zu lange. Versuchen Sie es erneut."
 #: crates/helix-shell/src/dock.rs:528
 msgid "starting"
 msgstr "wird gestartet"
+
+#: crates/helix-shell/src/notifications.rs:335
+msgid "Copy"
+msgstr "Kopieren"
+
+#: crates/helix-shell/src/notifications.rs:336
+msgid "Delete"
+msgstr "Löschen"
+
+#: crates/helix-shell/src/notifications.rs:339
+msgid "Edit with {app}"
+msgstr "Mit {app} bearbeiten"
+
+#: crates/helix-shell/src/notifications.rs:342
+msgid "Annotate"
+msgstr "Beschriften"
+
+#: crates/helix-shell/src/screenshot.rs:636
+#: crates/helix-shell/src/screenshot.rs:639
+msgid "Cannot save {path}: {e}"
+msgstr "{path} kann nicht gespeichert werden: {e}"
+
+#: crates/helix-shell/src/ui/capture.rs:399
+msgid "Click a screen, or arrows and Enter, to capture it · Esc to cancel"
+msgstr "Bildschirm anklicken oder Pfeiltasten und Enter, um ihn aufzunehmen · Esc zum Abbrechen"
+
+#: crates/helix-shell/src/ui/capture.rs:400
+msgid "R, W, C: region, window, screen · V: record · P: pointer · T: timer · Enter: capture · Esc: cancel"
+msgstr "R, W, C: Bereich, Fenster, Bildschirm · V: Aufzeichnen · P: Zeiger · T: Timer · Enter: Aufnehmen · Esc: Abbrechen"
+
+#: crates/helix-shell/src/ui/capture.rs:407
+msgid "No Timer"
+msgstr "Kein Timer"
+
+#: crates/helix-shell/src/ui/capture.rs:408
+msgid "3 Seconds"
+msgstr "3 Sekunden"
+
+#: crates/helix-shell/src/ui/capture.rs:409
+msgid "5 Seconds"
+msgstr "5 Sekunden"
+
+#: crates/helix-shell/src/ui/capture.rs:410
+msgid "10 Seconds"
+msgstr "10 Sekunden"
+
+#: crates/helix-shell/src/ui/capture.rs:497
+msgid "Region"
+msgstr "Bereich"
+
+#: crates/helix-shell/src/ui/capture.rs:504
+msgid "Timer: {delay}"
+msgstr "Timer: {delay}"
+
+#: crates/helix-shell/src/ui/capture.rs:507
+msgid "Annotate Before Saving"
+msgstr "Vor dem Speichern beschriften"
+
+#: crates/helix-shell/src/ui/capture.rs:629
+msgid "Timer"
+msgstr "Timer"
+
+#: crates/helix-shell/src/ui/capture.rs:1007
+msgid "Screen at {x}, {y}: {w} × {h}"
+msgstr "Bildschirm bei {x}, {y}: {w} × {h}"

@@ -5183,3 +5183,68 @@ msgstr "Sprawdzanie hasła trwa zbyt długo. Spróbuj ponownie."
 #: crates/helix-shell/src/dock.rs:528
 msgid "starting"
 msgstr "uruchamianie"
+
+#: crates/helix-shell/src/notifications.rs:335
+msgid "Copy"
+msgstr "Kopiuj"
+
+#: crates/helix-shell/src/notifications.rs:336
+msgid "Delete"
+msgstr "Usuń"
+
+#: crates/helix-shell/src/notifications.rs:339
+msgid "Edit with {app}"
+msgstr "Edytuj w {app}"
+
+#: crates/helix-shell/src/notifications.rs:342
+msgid "Annotate"
+msgstr "Dodaj adnotacje"
+
+#: crates/helix-shell/src/screenshot.rs:636
+#: crates/helix-shell/src/screenshot.rs:639
+msgid "Cannot save {path}: {e}"
+msgstr "Nie można zapisać {path}: {e}"
+
+#: crates/helix-shell/src/ui/capture.rs:399
+msgid "Click a screen, or arrows and Enter, to capture it · Esc to cancel"
+msgstr "Kliknij ekran albo użyj strzałek i Enter, aby go przechwycić · Esc, aby anulować"
+
+#: crates/helix-shell/src/ui/capture.rs:400
+msgid "R, W, C: region, window, screen · V: record · P: pointer · T: timer · Enter: capture · Esc: cancel"
+msgstr "R, W, C: obszar, okno, ekran · V: nagrywanie · P: kursor · T: minutnik · Enter: przechwyć · Esc: anuluj"
+
+#: crates/helix-shell/src/ui/capture.rs:407
+msgid "No Timer"
+msgstr "Bez minutnika"
+
+#: crates/helix-shell/src/ui/capture.rs:408
+msgid "3 Seconds"
+msgstr "3 sekundy"
+
+#: crates/helix-shell/src/ui/capture.rs:409
+msgid "5 Seconds"
+msgstr "5 sekund"
+
+#: crates/helix-shell/src/ui/capture.rs:410
+msgid "10 Seconds"
+msgstr "10 sekund"
+
+#: crates/helix-shell/src/ui/capture.rs:497
+msgid "Region"
+msgstr "Obszar"
+
+#: crates/helix-shell/src/ui/capture.rs:504
+msgid "Timer: {delay}"
+msgstr "Minutnik: {delay}"
+
+#: crates/helix-shell/src/ui/capture.rs:507
+msgid "Annotate Before Saving"
+msgstr "Adnotacje przed zapisaniem"
+
+#: crates/helix-shell/src/ui/capture.rs:629
+msgid "Timer"
+msgstr "Minutnik"
+
+#: crates/helix-shell/src/ui/capture.rs:1007
+msgid "Screen at {x}, {y}: {w} × {h}"
+msgstr "Ekran w {x}, {y}: {w} × {h}"

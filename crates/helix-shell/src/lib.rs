@@ -84,6 +84,7 @@ pub mod secret_service;
 pub use helix_settings::sound;
 pub mod screencast_chooser;
 pub mod screenshot;
+pub mod screenshot_edit;
 pub mod shell_keys;
 pub mod shortcuts_inhibit;
 pub mod state;
@@ -843,6 +844,10 @@ impl ShellService {
             .serve_at(
                 screenshot::OBJECT_PATH,
                 screenshot::WindowPicker { screens: screenshot::Screens::new(ui.clone()) },
+            )?
+            .serve_at(
+                screenshot::OBJECT_PATH,
+                screenshot::HelixScreenshot { screens: screenshot::Screens::with_notifications(ui.clone(), center.clone()) },
             )?
             .serve_at(recording::OBJECT_PATH, recording::Screencast { recorder: recorder.clone() })?
             .serve_at(keyring_prompt::OBJECT_PATH, prompter.clone())?

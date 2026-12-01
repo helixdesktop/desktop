@@ -45,5 +45,25 @@
       <summary>Let full-screen games tear for lower latency</summary>
       <description>Whether a full-screen window that asks for it (the Wayland tearing-control protocol, as games with vsync off do) may be shown without waiting for the monitor's refresh, which lowers input latency but can tear. It only happens while that window is focused and nothing else is drawn over it, and only on GPUs that can flip asynchronously.</description>
     </key>
+    <key name="screenshot-edit-command" type="s">
+      <default>''</default>
+      <summary>Command that edits screenshots</summary>
+      <description>A command line run by the screenshot notification's "Edit with" button, with the screenshot's file: in place of %f, %F, %u or %U (as a path), or after the command when it has none. Empty hides the button. The Screenshot app's preferences set it.</description>
+    </key>
+    <key name="screenshot-region" type="as">
+      <default>[]</default>
+      <summary>Screenshot of a region</summary>
+      <description>Accelerators that let the user drag out a region and take it at once (no toolbar), as Hyprshot's region mode. Print opens the capture overlay, which starts on a region too.</description>
+    </key>
+    <key name="screenshot-pick-window" type="as">
+      <default>['&lt;Ctrl&gt;&lt;Alt&gt;Print']</default>
+      <summary>Screenshot of a window the user clicks</summary>
+      <description>Accelerators that let the user click a window (highlighted under the pointer) and take it at once. The focused window is taken with org.gnome.shell.keybindings screenshot-window (Alt+Print).</description>
+    </key>
+    <key name="screenshot-output" type="as">
+      <default>['&lt;Ctrl&gt;Print']</default>
+      <summary>Screenshot of a monitor the user clicks</summary>
+      <description>Accelerators that let the user click a monitor (highlighted under the pointer) and take it at once. Every monitor at once is org.gnome.shell.keybindings screenshot (Shift+Print).</description>
+    </key>
   </schema>
 </schemalist>
