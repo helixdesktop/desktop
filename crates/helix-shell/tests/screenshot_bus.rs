@@ -55,7 +55,7 @@ fn fake_ui(mut ui: tokio::sync::mpsc::UnboundedReceiver<UiEvent>, script: Arc<Mu
                         let _ = reply.send(Ok(rect));
                     }
                 }
-                Job::Pick { mode, reply } => {
+                Job::Pick { mode, reply, .. } => {
                     script.seen.push(format!("pick {mode:?}"));
                     let answer = if script.picks.is_empty() { Picked::Cancelled } else { script.picks.remove(0) };
                     let _ = reply.send(answer);
@@ -63,6 +63,10 @@ fn fake_ui(mut ui: tokio::sync::mpsc::UnboundedReceiver<UiEvent>, script: Arc<Mu
                 Job::Flash(r) => script.seen.push(format!("flash {},{} {}x{}", r.x, r.y, r.width, r.height)),
                 // Apps' screenshots are not copied (none expected below).
                 Job::Copy(_) => script.seen.push("copy".into()),
+                Job::Countdown { seconds, reply } => {
+                    script.seen.push(format!("countdown {seconds}"));
+                    let _ = reply.send(());
+                }
             }
         }
     });

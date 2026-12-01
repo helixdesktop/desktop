@@ -5089,3 +5089,68 @@ msgstr "암호 확인이 너무 오래 걸립니다. 다시 시도하세요."
 #: crates/helix-shell/src/dock.rs:528
 msgid "starting"
 msgstr "시작하는 중"
+
+#: crates/helix-shell/src/notifications.rs:335
+msgid "Copy"
+msgstr "복사"
+
+#: crates/helix-shell/src/notifications.rs:336
+msgid "Delete"
+msgstr "삭제"
+
+#: crates/helix-shell/src/notifications.rs:339
+msgid "Edit with {app}"
+msgstr "{app}(으)로 편집"
+
+#: crates/helix-shell/src/notifications.rs:342
+msgid "Annotate"
+msgstr "주석"
+
+#: crates/helix-shell/src/screenshot.rs:636
+#: crates/helix-shell/src/screenshot.rs:639
+msgid "Cannot save {path}: {e}"
+msgstr "{path}을(를) 저장할 수 없습니다: {e}"
+
+#: crates/helix-shell/src/ui/capture.rs:399
+msgid "Click a screen, or arrows and Enter, to capture it · Esc to cancel"
+msgstr "화면을 클릭하거나 화살표와 Enter로 캡처 · Esc로 취소"
+
+#: crates/helix-shell/src/ui/capture.rs:400
+msgid "R, W, C: region, window, screen · V: record · P: pointer · T: timer · Enter: capture · Esc: cancel"
+msgstr "R, W, C: 범위, 창, 화면 · V: 녹화 · P: 포인터 · T: 타이머 · Enter: 캡처 · Esc: 취소"
+
+#: crates/helix-shell/src/ui/capture.rs:407
+msgid "No Timer"
+msgstr "타이머 없음"
+
+#: crates/helix-shell/src/ui/capture.rs:408
+msgid "3 Seconds"
+msgstr "3초"
+
+#: crates/helix-shell/src/ui/capture.rs:409
+msgid "5 Seconds"
+msgstr "5초"
+
+#: crates/helix-shell/src/ui/capture.rs:410
+msgid "10 Seconds"
+msgstr "10초"
+
+#: crates/helix-shell/src/ui/capture.rs:497
+msgid "Region"
+msgstr "범위"
+
+#: crates/helix-shell/src/ui/capture.rs:504
+msgid "Timer: {delay}"
+msgstr "타이머: {delay}"
+
+#: crates/helix-shell/src/ui/capture.rs:507
+msgid "Annotate Before Saving"
+msgstr "저장하기 전에 주석 달기"
+
+#: crates/helix-shell/src/ui/capture.rs:629
+msgid "Timer"
+msgstr "타이머"
+
+#: crates/helix-shell/src/ui/capture.rs:1007
+msgid "Screen at {x}, {y}: {w} × {h}"
+msgstr "{x}, {y}의 화면: {w} × {h}"

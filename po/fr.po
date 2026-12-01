@@ -5219,3 +5219,68 @@ msgstr "La vérification du mot de passe prend trop de temps. Réessayez."
 #: crates/helix-shell/src/dock.rs:528
 msgid "starting"
 msgstr "en cours de démarrage"
+
+#: crates/helix-shell/src/notifications.rs:335
+msgid "Copy"
+msgstr "Copier"
+
+#: crates/helix-shell/src/notifications.rs:336
+msgid "Delete"
+msgstr "Supprimer"
+
+#: crates/helix-shell/src/notifications.rs:339
+msgid "Edit with {app}"
+msgstr "Modifier avec {app}"
+
+#: crates/helix-shell/src/notifications.rs:342
+msgid "Annotate"
+msgstr "Annoter"
+
+#: crates/helix-shell/src/screenshot.rs:636
+#: crates/helix-shell/src/screenshot.rs:639
+msgid "Cannot save {path}: {e}"
+msgstr "Impossible d’enregistrer {path} : {e}"
+
+#: crates/helix-shell/src/ui/capture.rs:399
+msgid "Click a screen, or arrows and Enter, to capture it · Esc to cancel"
+msgstr "Cliquez sur un écran, ou flèches et Entrée, pour le capturer · Échap pour annuler"
+
+#: crates/helix-shell/src/ui/capture.rs:400
+msgid "R, W, C: region, window, screen · V: record · P: pointer · T: timer · Enter: capture · Esc: cancel"
+msgstr "R, W, C : région, fenêtre, écran · V : enregistrer · P : pointeur · T : minuteur · Entrée : capturer · Échap : annuler"
+
+#: crates/helix-shell/src/ui/capture.rs:407
+msgid "No Timer"
+msgstr "Pas de minuteur"
+
+#: crates/helix-shell/src/ui/capture.rs:408
+msgid "3 Seconds"
+msgstr "3 secondes"
+
+#: crates/helix-shell/src/ui/capture.rs:409
+msgid "5 Seconds"
+msgstr "5 secondes"
+
+#: crates/helix-shell/src/ui/capture.rs:410
+msgid "10 Seconds"
+msgstr "10 secondes"
+
+#: crates/helix-shell/src/ui/capture.rs:497
+msgid "Region"
+msgstr "Région"
+
+#: crates/helix-shell/src/ui/capture.rs:504
+msgid "Timer: {delay}"
+msgstr "Minuteur : {delay}"
+
+#: crates/helix-shell/src/ui/capture.rs:507
+msgid "Annotate Before Saving"
+msgstr "Annoter avant d’enregistrer"
+
+#: crates/helix-shell/src/ui/capture.rs:629
+msgid "Timer"
+msgstr "Minuteur"
+
+#: crates/helix-shell/src/ui/capture.rs:1007
+msgid "Screen at {x}, {y}: {w} × {h}"
+msgstr "Écran en {x}, {y} : {w} × {h}"

@@ -5044,3 +5044,68 @@ msgstr "检查密码耗时过长。请重试。"
 #: crates/helix-shell/src/dock.rs:528
 msgid "starting"
 msgstr "正在启动"
+
+#: crates/helix-shell/src/notifications.rs:335
+msgid "Copy"
+msgstr "复制"
+
+#: crates/helix-shell/src/notifications.rs:336
+msgid "Delete"
+msgstr "删除"
+
+#: crates/helix-shell/src/notifications.rs:339
+msgid "Edit with {app}"
+msgstr "用 {app} 编辑"
+
+#: crates/helix-shell/src/notifications.rs:342
+msgid "Annotate"
+msgstr "批注"
+
+#: crates/helix-shell/src/screenshot.rs:636
+#: crates/helix-shell/src/screenshot.rs:639
+msgid "Cannot save {path}: {e}"
+msgstr "无法保存 {path}：{e}"
+
+#: crates/helix-shell/src/ui/capture.rs:399
+msgid "Click a screen, or arrows and Enter, to capture it · Esc to cancel"
+msgstr "单击一个屏幕，或用方向键和 Enter 捕获它 · Esc 取消"
+
+#: crates/helix-shell/src/ui/capture.rs:400
+msgid "R, W, C: region, window, screen · V: record · P: pointer · T: timer · Enter: capture · Esc: cancel"
+msgstr "R、W、C：区域、窗口、屏幕 · V：录制 · P：指针 · T：定时器 · Enter：捕获 · Esc：取消"
+
+#: crates/helix-shell/src/ui/capture.rs:407
+msgid "No Timer"
+msgstr "无定时器"
+
+#: crates/helix-shell/src/ui/capture.rs:408
+msgid "3 Seconds"
+msgstr "3 秒"
+
+#: crates/helix-shell/src/ui/capture.rs:409
+msgid "5 Seconds"
+msgstr "5 秒"
+
+#: crates/helix-shell/src/ui/capture.rs:410
+msgid "10 Seconds"
+msgstr "10 秒"
+
+#: crates/helix-shell/src/ui/capture.rs:497
+msgid "Region"
+msgstr "区域"
+
+#: crates/helix-shell/src/ui/capture.rs:504
+msgid "Timer: {delay}"
+msgstr "定时器：{delay}"
+
+#: crates/helix-shell/src/ui/capture.rs:507
+msgid "Annotate Before Saving"
+msgstr "保存前批注"
+
+#: crates/helix-shell/src/ui/capture.rs:629
+msgid "Timer"
+msgstr "定时器"
+
+#: crates/helix-shell/src/ui/capture.rs:1007
+msgid "Screen at {x}, {y}: {w} × {h}"
+msgstr "位于 {x}, {y} 的屏幕：{w} × {h}"

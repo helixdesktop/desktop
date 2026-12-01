@@ -19,7 +19,7 @@ use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 use zbus::{interface, Connection};
 
-use crate::screenshot::{PickMode, Picked, Rect, Screens, Shot};
+use crate::screenshot::{Outcome, Rect, Screens};
 use crate::UiEvent;
 use helix_i18n::tr;
 
@@ -474,28 +474,19 @@ impl Recorder {
         self.screenshot_ui(conn, screens, true).await;
     }
 
-    /// The screenshot UI from a key (recording allowed): take the
+    /// The capture overlay from a key (recording allowed): take the
     /// screenshot or start the recording the user chose.
     pub async fn screenshot_ui(&self, conn: &Connection, screens: &Screens, record: bool) {
-        let (shot, record, pointer) = match screens.pick(PickMode::Ui { record, allow_record: true }).await {
-            Picked::Shot { target, record, pointer } => (target, record, pointer),
-            _ => return,
-        };
-        if record {
-            let target = match shot {
-                Shot::Area(r) => Target::Area(r),
-                Shot::Screen => Target::Screen,
-                Shot::WindowAt(..) => return,
+        let request = crate::screenshot::Request { allow_record: true, record, ..Default::default() };
+        if let Ok(Outcome::Record { target, pointer }) = screens.shoot(request).await {
+            let target = match target {
+                crate::screenshot::Target::Area(r) => Target::Area(r),
+                _ => Target::Screen,
             };
             let options = Options { draw_cursor: pointer, ..Options::default() };
             if let Err(err) = self.start(conn, target, tr("Screencast From %d %t.webm"), &options).await {
                 tracing::warn!(err, "cannot record the screen");
             }
-            return;
-        }
-        match screens.capture_to(shot.target(), pointer, true, &crate::screenshot::screenshot_path()).await {
-            Ok(path) => screens.taken(&path),
-            Err(err) => tracing::info!(?err, "no screenshot taken"),
         }
     }
 }

@@ -308,6 +308,8 @@ struct Ui {
     /// Picking an area, a point or what to capture, while open.
     picker: Option<capture::Picker>,
     flashes: Vec<capture::Flash>,
+    /// The countdown before a delayed screenshot.
+    countdown: Option<capture::Countdown>,
     loop_handle: Option<LoopHandle<'static, Ui>>,
     /// `keyboard-focus-visible-timeout` (seconds; 0 or less: no timeout).
     focus_timeout: i32,
@@ -4201,7 +4203,7 @@ pub fn run(
     // Only advertised to the shell the compositor launched itself.
     let keybindings = globals.bind::<HelixKeybindingsManagerV1, _, _>(&qh, 1..=2, ()).ok();
     let window_list = globals.bind::<HelixWindowListV1, _, _>(&qh, 1..=14, ()).ok();
-    let screenshots = globals.bind::<HelixScreenshotManagerV1, _, _>(&qh, 1..=8, ()).ok();
+    let screenshots = globals.bind::<HelixScreenshotManagerV1, _, _>(&qh, 1..=9, ()).ok();
     let im_manager = globals
         .bind::<wayland_protocols_misc::zwp_input_method_v2::client::zwp_input_method_manager_v2::ZwpInputMethodManagerV2, _, _>(&qh, 1..=1, ())
         .ok();
@@ -4294,6 +4296,7 @@ pub fn run(
         screenshots,
         picker: None,
         flashes: Vec::new(),
+        countdown: None,
         loop_handle: None,
         focus_timeout: -1,
         focus_serial: 0,
@@ -4563,6 +4566,7 @@ impl LayerShellHandler for Ui {
             || self.picker_closed(layer)
             || self.overview_closed(layer)
             || self.flash_closed(layer)
+            || self.countdown_closed(layer)
             || self.notify_closed(layer)
             || self.window_menu_closed(layer)
             || self.osk_closed(layer)
@@ -4615,6 +4619,7 @@ impl LayerShellHandler for Ui {
             || self.picker_configured(layer, configure.new_size)
             || self.overview_configured(layer, configure.new_size)
             || self.flash_configured(layer, configure.new_size)
+            || self.countdown_configured(layer, configure.new_size)
             || self.notify_configured(layer, configure.new_size)
             || self.window_menu_configured(layer, configure.new_size)
             || self.osk_configured(layer, configure.new_size)

@@ -18,11 +18,13 @@ use crate::Osd;
 const SHELL_KEYS: &str = "org.gnome.shell.keybindings";
 const MEDIA_KEYS: &str = "org.gnome.settings-daemon.plugins.media-keys";
 const SOUND: &str = "org.gnome.desktop.sound";
+/// Helix's own keys (helixdesktop/spec `contracts/gsettings/org.helixdesktop.shell.md`).
+const HELIX_SHELL: &str = "org.helixdesktop.shell";
 
 /// Schemas read here (key tables in helixdesktop/spec).
 pub const SCHEMAS: &[&str] = &[SHELL_KEYS, MEDIA_KEYS, SOUND];
 /// Schemas whose changes rebind the shell's keys.
-pub const KEY_SCHEMAS: &[&str] = &[SHELL_KEYS, MEDIA_KEYS, "org.gnome.desktop.wm.keybindings", "org.gnome.mutter.keybindings", "org.gnome.desktop.input-sources"];
+pub const KEY_SCHEMAS: &[&str] = &[SHELL_KEYS, MEDIA_KEYS, HELIX_SHELL, "org.gnome.desktop.wm.keybindings", "org.gnome.mutter.keybindings", "org.gnome.desktop.input-sources"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Brightness {
@@ -181,6 +183,10 @@ const KEYS: &[(&str, &str, &[&str], KeyAction)] = &[
     (SHELL_KEYS, "show-screenshot-ui", &["Print"], KeyAction::Screenshot(ScreenshotKey::Ui)),
     (SHELL_KEYS, "screenshot", &["<Shift>Print"], KeyAction::Screenshot(ScreenshotKey::Screen)),
     (SHELL_KEYS, "screenshot-window", &["<Alt>Print"], KeyAction::Screenshot(ScreenshotKey::Window)),
+    // Helix's own, on Print with modifiers GNOME leaves free.
+    (HELIX_SHELL, "screenshot-region", &[], KeyAction::Screenshot(ScreenshotKey::Region)),
+    (HELIX_SHELL, "screenshot-pick-window", &["<Ctrl><Alt>Print"], KeyAction::Screenshot(ScreenshotKey::PickWindow)),
+    (HELIX_SHELL, "screenshot-output", &["<Ctrl>Print"], KeyAction::Screenshot(ScreenshotKey::Output)),
     (SHELL_KEYS, "show-screen-recording-ui", &["<Ctrl><Shift><Alt>R"], KeyAction::Record),
     (SHELL_KEYS, "screen-brightness-up", &["XF86MonBrightnessUp"], KeyAction::Brightness(Brightness::Up)),
     (SHELL_KEYS, "screen-brightness-up-monitor", &["<Shift>XF86MonBrightnessUp"], KeyAction::Brightness(Brightness::Up)),

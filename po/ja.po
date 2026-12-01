@@ -5126,3 +5126,68 @@ msgstr "パスワードの確認に時間がかかりすぎています。もう
 #: crates/helix-shell/src/dock.rs:528
 msgid "starting"
 msgstr "起動中"
+
+#: crates/helix-shell/src/notifications.rs:335
+msgid "Copy"
+msgstr "コピー"
+
+#: crates/helix-shell/src/notifications.rs:336
+msgid "Delete"
+msgstr "削除"
+
+#: crates/helix-shell/src/notifications.rs:339
+msgid "Edit with {app}"
+msgstr "{app} で編集"
+
+#: crates/helix-shell/src/notifications.rs:342
+msgid "Annotate"
+msgstr "注釈"
+
+#: crates/helix-shell/src/screenshot.rs:636
+#: crates/helix-shell/src/screenshot.rs:639
+msgid "Cannot save {path}: {e}"
+msgstr "{path} を保存できません: {e}"
+
+#: crates/helix-shell/src/ui/capture.rs:399
+msgid "Click a screen, or arrows and Enter, to capture it · Esc to cancel"
+msgstr "画面をクリック、または矢印キーと Enter でキャプチャ · Esc でキャンセル"
+
+#: crates/helix-shell/src/ui/capture.rs:400
+msgid "R, W, C: region, window, screen · V: record · P: pointer · T: timer · Enter: capture · Esc: cancel"
+msgstr "R、W、C: 範囲、ウィンドウ、画面 · V: 録画 · P: ポインター · T: タイマー · Enter: キャプチャ · Esc: キャンセル"
+
+#: crates/helix-shell/src/ui/capture.rs:407
+msgid "No Timer"
+msgstr "タイマーなし"
+
+#: crates/helix-shell/src/ui/capture.rs:408
+msgid "3 Seconds"
+msgstr "3 秒"
+
+#: crates/helix-shell/src/ui/capture.rs:409
+msgid "5 Seconds"
+msgstr "5 秒"
+
+#: crates/helix-shell/src/ui/capture.rs:410
+msgid "10 Seconds"
+msgstr "10 秒"
+
+#: crates/helix-shell/src/ui/capture.rs:497
+msgid "Region"
+msgstr "範囲"
+
+#: crates/helix-shell/src/ui/capture.rs:504
+msgid "Timer: {delay}"
+msgstr "タイマー: {delay}"
+
+#: crates/helix-shell/src/ui/capture.rs:507
+msgid "Annotate Before Saving"
+msgstr "保存前に注釈を付ける"
+
+#: crates/helix-shell/src/ui/capture.rs:629
+msgid "Timer"
+msgstr "タイマー"
+
+#: crates/helix-shell/src/ui/capture.rs:1007
+msgid "Screen at {x}, {y}: {w} × {h}"
+msgstr "{x}, {y} の画面: {w} × {h}"

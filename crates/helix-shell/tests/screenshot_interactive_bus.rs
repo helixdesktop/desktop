@@ -72,7 +72,7 @@ async fn interactive_screenshot_is_saved_in_screenshots() {
     let Some(bus) = TestBus::start() else { return };
     let (shell, ui) = ShellService::start(bus.builder(), bus.builder()).await.unwrap();
     let seen = Arc::new(Mutex::new(Seen::default()));
-    fake_ui(ui, Arc::new(Mutex::new(vec![Picked::Cancelled, Picked::Shot { target: helix_shell::screenshot::Shot::Screen, record: false, pointer: false }])), seen.clone());
+    fake_ui(ui, Arc::new(Mutex::new(vec![Picked::Cancelled, Picked::Shot { target: helix_shell::screenshot::Shot::Output(Rect::new(0, 0, 10, 10)), record: false, pointer: false, delay: 0 }])), seen.clone());
     let files = Arc::new(Mutex::new(Vec::new()));
     let _file_manager = bus
         .builder()
@@ -108,7 +108,8 @@ async fn interactive_screenshot_is_saved_in_screenshots() {
     assert_eq!(copied, [b"\x89PNG".to_vec()]);
     let (id, summary, buttons) = banners.last().cloned().expect("a notification");
     assert_eq!(summary, "Screenshot captured");
-    assert_eq!(buttons, [("show-in-files".to_owned(), "Show in Files".to_owned())]);
+    let keys: Vec<&str> = buttons.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(keys, ["show-in-files", "copy", "delete"], "{buttons:?}");
     shell
         .ui_bridge()
         .handle(UiRequest::NotificationActivated { id, action: Some("show-in-files".into()) })
