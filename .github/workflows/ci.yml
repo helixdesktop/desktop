@@ -100,7 +100,7 @@ jobs:
           HELIX_REQUIRE_X11: "1"
         run: >
           cargo test -p helix-comp --locked --no-fail-fast
-          --test move_unmaximize --test x11_alpha --test x11_blocking --test x11_clipboard
+          --test move_unmaximize --test no_xdg_decoration --test x11_alpha --test x11_blocking --test x11_clipboard
           --test x11_configure --test x11_dnd --test x11_ewmh --test x11_focus --test x11_map
           --test x11_props --test x11_selection --test x11_shell
           --test x11_stacking --test x11_windows
@@ -153,7 +153,7 @@ jobs:
           HELIX_REQUIRE_NEW_XWAYLAND: "1"
         run: >
           cargo test -p helix-comp --locked --no-fail-fast
-          --test move_unmaximize --test x11_alpha --test x11_blocking --test x11_clipboard
+          --test move_unmaximize --test no_xdg_decoration --test x11_alpha --test x11_blocking --test x11_clipboard
           --test x11_configure --test x11_dnd --test x11_ewmh --test x11_focus --test x11_map
           --test x11_props --test x11_selection --test x11_shell
           --test x11_stacking --test x11_windows

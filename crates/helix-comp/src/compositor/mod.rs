@@ -84,7 +84,6 @@ use smithay::wayland::compositor::{CompositorClientState, CompositorState};
 use smithay::wayland::dmabuf::DmabufState;
 use smithay::wayland::fractional_scale::FractionalScaleManagerState;
 use smithay::wayland::selection::primary_selection::PrimarySelectionState;
-use smithay::wayland::shell::xdg::decoration::XdgDecorationState;
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::session_lock::SessionLockManagerState;
 use smithay::wayland::xdg_activation::XdgActivationState;
@@ -150,7 +149,6 @@ pub struct Helix {
         ViewporterState,
         FractionalScaleManagerState,
         helix_comp::cursor_shape::CursorShapeManager,
-        XdgDecorationState,
         smithay::wayland::text_input::TextInputManagerState,
         smithay::wayland::input_method::InputMethodManagerState,
         smithay::wayland::virtual_keyboard::VirtualKeyboardManagerState,
@@ -381,7 +379,6 @@ impl Helix {
                 ViewporterState::new::<Self>(&dh),
                 FractionalScaleManagerState::new::<Self>(&dh),
                 helix_comp::cursor_shape::CursorShapeManager::new::<Self>(&dh),
-                XdgDecorationState::new::<Self>(&dh),
                 smithay::wayland::text_input::TextInputManagerState::new::<Self>(&dh),
                 // The input method and its virtual keyboard: the shell only.
                 smithay::wayland::input_method::InputMethodManagerState::new::<Self, _>(&dh, privileged),

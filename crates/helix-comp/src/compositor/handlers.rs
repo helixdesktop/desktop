@@ -4,14 +4,12 @@ use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::desktop::{find_popup_root_surface, get_popup_toplevel_coords, layer_map_for_output, LayerSurface, PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy, WindowSurfaceType};
 use super::window::Window;
 use smithay::input::pointer::{CursorImageStatus, Focus};
-use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::ImportDma;
 use smithay::wayland::dmabuf::{DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier};
 use smithay::wayland::fractional_scale::{with_fractional_scale, FractionalScaleHandler};
 use smithay::wayland::selection::primary_selection::{PrimarySelectionHandler, PrimarySelectionState};
-use smithay::wayland::shell::xdg::decoration::XdgDecorationHandler;
 use smithay::input::tablet::TabletSeatHandler;
 use smithay::wayland::xdg_activation::{
     XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
@@ -505,29 +503,6 @@ fn check_grab(seat: &Seat<Helix>, surface: &WlSurface, serial: Serial) -> Option
     let touch = seat.get_touch().filter(|t| t.has_grab(serial))?;
     let start_data = touch.grab_start_data()?;
     on_client(start_data.focus.as_ref().map(|(f, _)| f)).then_some(GrabStart::Touch(start_data))
-}
-
-impl XdgDecorationHandler for Helix {
-    fn new_decoration(&mut self, toplevel: ToplevelSurface) {
-        // Helix draws no titlebars; clients decorate themselves (GNOME-style).
-        toplevel.with_pending_state(|state| {
-            state.decoration_mode = Some(DecorationMode::ClientSide);
-        });
-    }
-
-    fn request_mode(&mut self, toplevel: ToplevelSurface, _mode: DecorationMode) {
-        self.new_decoration(toplevel.clone());
-        if toplevel.is_initial_configure_sent() {
-            toplevel.configure_pending();
-        }
-    }
-
-    fn unset_mode(&mut self, toplevel: ToplevelSurface) {
-        self.request_mode(toplevel, DecorationMode::ClientSide);
-    }
-
-    // Always client-side already.
-    fn decoration_destroyed(&mut self, _toplevel: ToplevelSurface) {}
 }
 
 /// Whether a token may take focus, decided when it was made (kept in the
