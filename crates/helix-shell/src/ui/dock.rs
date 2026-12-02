@@ -30,8 +30,6 @@ const URGENT: u32 = 0xFFF57900;
 /// how soon after one hid the next shows at once (moving along the dock).
 pub(super) const TOOLTIP_DELAY: Duration = Duration::from_millis(300);
 const TOOLTIP_FOLLOW: Duration = Duration::from_millis(500);
-/// How long a dock revealed at the edge waits for the pointer.
-const REVEAL_GRACE: f64 = 1.5;
 /// How deep the edge strip that reveals a hidden dock is (logical).
 const EDGE_STRIP: u32 = 4;
 /// With `require-pressure-to-show`, how long a pointer resting on the
@@ -61,6 +59,9 @@ pub(super) enum DockTarget {
     ClearRecent,
 }
 
+/// An edge strip's input region: its size, and the hole left for the bar.
+type TriggerInput = ((i32, i32), Option<(i32, i32, i32, i32)>);
+
 /// One monitor's dock.
 #[derive(Default)]
 pub(super) struct DockView {
@@ -72,6 +73,9 @@ pub(super) struct DockView {
     /// size.
     trigger: Option<LayerSurface>,
     trigger_size: Option<(u32, u32)>,
+    /// The strip's input region last set: its size, and the bar's span
+    /// left out of it.
+    trigger_input: Option<TriggerInput>,
     /// The monitor it is on: output, area (layout coordinates).
     output: Option<wl_output::WlOutput>,
     area: (i32, i32, i32, i32),
@@ -85,7 +89,11 @@ pub(super) struct DockView {
     hover: Option<usize>,
     /// The pointer is on the dock.
     pointer_on: bool,
-    /// Revealed from the screen edge (until the pointer leaves).
+    /// The pointer is on the edge strip.
+    on_edge: bool,
+    /// Revealed from the screen edge (until the pointer leaves the strip
+    /// and the dock): the strip stays while it is shown, and the pointer
+    /// on either counts as on the dock (#319).
     revealed: bool,
     timer: Option<RegistrationToken>,
     /// How far (pixels) the bar is pushed off its edge: 0 when all in.
@@ -215,6 +223,7 @@ impl Ui {
     pub(super) fn dock_reset_pointer(&mut self) {
         for view in &mut self.dock.views {
             view.pointer_on = false;
+            view.on_edge = false;
             view.revealed = false;
             view.hover = None;
             view.feedback.reset();
@@ -453,7 +462,13 @@ impl Ui {
             self.dock.views[self.dock.cur].output = Some(output);
             return;
         }
-        self.dock_drop_trigger();
+        // Shown from the edge: the strip stays (with the bar's span left
+        // out of its input), so a pointer resting at the edge keeps the
+        // dock shown and no new strip appears under it when it hides
+        // (#319). Shown otherwise, the dock is the edge.
+        if !self.dock.views[self.dock.cur].revealed {
+            self.dock_drop_trigger();
+        }
         let (sw, sh) = match s.edge {
             Edge::Bottom | Edge::Top => (if s.extend { 0 } else { length as u32 }, (thickness + TOOLTIP_ROOM_H) as u32),
             Edge::Left | Edge::Right => ((thickness + TOOLTIP_ROOM_W) as u32, if s.extend { 0 } else { length as u32 }),
@@ -542,9 +557,15 @@ impl Ui {
         layer.commit();
         self.dock.views[self.dock.cur].trigger = Some(layer);
         self.dock.views[self.dock.cur].trigger_size = None;
+        self.dock.views[self.dock.cur].trigger_input = None;
     }
 
     fn dock_drop_layer(&mut self) {
+        // The strip takes the whole edge again before the bar goes.
+        if let Some(layer) = self.dock.views[self.dock.cur].layer.take() {
+            self.dock_trigger_input(self.dock.cur, true);
+            drop(layer);
+        }
         let view = &mut self.dock.views[self.dock.cur];
         view.layer = None;
         view.configured = false;
@@ -635,7 +656,47 @@ impl Ui {
     }
 
     fn dock_drop_trigger(&mut self) {
-        self.dock.views[self.dock.cur].trigger = None;
+        let view = &mut self.dock.views[self.dock.cur];
+        view.trigger = None;
+        view.on_edge = false;
+        if self.dock.at_edge == Some(self.dock.cur) {
+            self.dock.at_edge = None;
+        }
+    }
+
+    /// Set view `index`'s edge strip's input region: the whole strip, but
+    /// for the bar's span along the edge while the bar is up, so that the
+    /// strip never takes input meant for the bar whichever of the two is
+    /// stacked above; with `commit`, commit it.
+    fn dock_trigger_input(&mut self, index: usize, commit: bool) {
+        let Some((w, h)) = self.dock.views[index].trigger_size.filter(|_| self.dock.views[index].trigger.is_some()) else { return };
+        let (w, h) = (w.max(1) as i32, h.max(1) as i32);
+        let hole = if self.dock.views[index].layer.is_some() && self.dock.views[index].configured {
+            let cur = std::mem::replace(&mut self.dock.cur, index);
+            let (bx, by, bw, bh) = self.dock_layout_rect();
+            self.dock.cur = cur;
+            let (ax, ay, _, _) = self.dock.views[index].area;
+            Some(if self.dock.settings.edge.vertical() { (0, by - ay, w, bh) } else { (bx - ax, 0, bw, h) })
+        } else {
+            None
+        };
+        let input = ((w, h), hole);
+        let view = &mut self.dock.views[index];
+        // Committed already (the bar is drawn far more often).
+        if commit && view.trigger_input == Some(input) {
+            return;
+        }
+        let Some(trigger) = view.trigger.as_ref() else { return };
+        let Ok(region) = Region::new(&self.compositor) else { return };
+        region.add(0, 0, w, h);
+        if let Some((x, y, hw, hh)) = hole {
+            region.subtract(x, y, hw, hh);
+        }
+        trigger.wl_surface().set_input_region(Some(region.wl_region()));
+        view.trigger_input = Some(input);
+        if commit {
+            trigger.commit();
+        }
     }
 
     pub(super) fn dock_configured(&mut self, layer: &LayerSurface, size: (u32, u32)) -> bool {
@@ -665,7 +726,7 @@ impl Ui {
             return true;
         }
         if self.dock.views[self.dock.cur].trigger.as_ref() == Some(layer) {
-            self.dock.views[self.dock.cur].trigger = None;
+            self.dock_drop_trigger();
             return true;
         }
         false
@@ -741,6 +802,7 @@ impl Ui {
         let scale = self.scales.of(layer.wl_surface());
         if let Ok((buffer, data)) = self.buffers.create_buffer(layer.wl_surface(), Ui::dock_draw_triggers, physical(w as usize, scale) as i32, physical(h as usize, scale) as i32, (physical(w as usize, scale) * 4) as i32, wl_shm::Format::Argb8888) {
             data.fill(0);
+            self.dock_trigger_input(index, false);
             self.scales.prepare(&self.qh, layer.wl_surface(), w, h);
             if buffer.attach_to(layer.wl_surface()).is_ok() {
                 layer.commit();
@@ -828,6 +890,8 @@ impl Ui {
         if buffer.attach_to(surface).is_ok() {
             layer.commit();
         }
+        // Once the bar is up, the strip leaves its span to it.
+        self.dock_trigger_input(self.dock.cur, true);
     }
 
     /// What the current dock view shows now, gathered from the shell's
@@ -1031,20 +1095,26 @@ impl Ui {
             let Some(i) = output.as_ref().and_then(|o| ui.dock.view_on(o)) else { return TimeoutAction::Drop };
             ui.dock.cur = i;
             ui.dock.views[i].timer = None;
-            if !reveal && ui.dock.views[ui.dock.cur].pointer_on {
+            // The pointer on the dock or its edge strip keeps it.
+            if !reveal && (ui.dock.views[i].pointer_on || ui.dock.views[i].on_edge) {
+                ui.dock.cur = 0;
                 return TimeoutAction::Drop;
             }
-            ui.dock.views[ui.dock.cur].revealed = reveal;
+            ui.dock.views[i].revealed = reveal;
             ui.dock_update();
+            // Shown from the edge, it stays while the pointer is on the
+            // strip or the dock, and hides `hide-delay` after the pointer
+            // leaves both (#319); should the pointer be on neither
+            // already, that starts now.
             if reveal {
-                // It appears under a pointer that has not moved yet: unless
-                // the pointer comes onto it, it goes again.
                 if let Some(i) = output.as_ref().and_then(|o| ui.dock.view_on(o)) {
-                    ui.dock.cur = i;
-                    ui.dock_set_timer(REVEAL_GRACE, false);
-                    ui.dock.cur = 0;
+                    if !ui.dock.views[i].pointer_on && !ui.dock.views[i].on_edge {
+                        ui.dock.cur = i;
+                        ui.dock_set_timer(ui.dock.settings.hide_delay, false);
+                    }
                 }
             }
+            ui.dock.cur = 0;
             TimeoutAction::Drop
         });
         self.dock.views[self.dock.cur].timer = token.ok();
@@ -1087,7 +1157,14 @@ impl Ui {
             match event.kind {
                 PointerEventKind::Enter { .. } => {
                     self.dock.at_edge = Some(i);
+                    self.dock.views[i].on_edge = true;
                     self.dock.pressure.reset();
+                    // Already shown from the edge: back at the edge, the
+                    // dock stays.
+                    if self.dock.views[i].revealed {
+                        self.dock_cancel_timer();
+                        return true;
+                    }
                     // With pressure, pushing against the edge shows it at
                     // once; resting there shows it a little later.
                     let delay = if self.dock.settings.require_pressure {
@@ -1099,8 +1176,13 @@ impl Ui {
                 }
                 PointerEventKind::Leave { .. } => {
                     self.dock.at_edge = None;
-                    if !self.dock.views[self.dock.cur].revealed {
+                    self.dock.views[i].on_edge = false;
+                    if !self.dock.views[i].revealed {
                         self.dock_cancel_timer();
+                    } else if !self.dock.views[i].pointer_on && self.dock.views[i].drag.is_none() {
+                        // Off the strip and not onto the dock: it hides
+                        // after the delay (moving onto the dock cancels it).
+                        self.dock_set_timer(self.dock.settings.hide_delay, false);
                     }
                 }
                 _ => {}
@@ -1127,8 +1209,11 @@ impl Ui {
                 self.dock.views[self.dock.cur].feedback.set_hover(None, std::time::Instant::now());
                 if self.dock.views[self.dock.cur].drag.is_none() {
                     self.dock_draw();
-                    // Hide (if it should) after the delay.
-                    self.dock_set_timer(self.dock.settings.hide_delay, false);
+                    // Hide (if it should) after the delay, unless the
+                    // pointer went on to the edge strip.
+                    if !self.dock.views[self.dock.cur].on_edge {
+                        self.dock_set_timer(self.dock.settings.hide_delay, false);
+                    }
                 }
             }
             PointerEventKind::Motion { .. } => {
@@ -1280,7 +1365,7 @@ impl Ui {
         }
         self.dock_update();
         self.dock_draw();
-        if !self.dock.views[i].pointer_on {
+        if !self.dock.views[i].pointer_on && !self.dock.views[i].on_edge {
             self.dock_set_timer(self.dock.settings.hide_delay, false);
         }
     }
