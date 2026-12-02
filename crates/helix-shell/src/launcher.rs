@@ -265,7 +265,8 @@ pub struct Launcher {
     pub apps: Vec<App>,
     /// Open windows, most recently used first.
     pub windows: Vec<WindowEntry>,
-    pub query: String,
+    /// The search field's text, caret and selection.
+    pub query: crate::text_edit::TextEdit,
     pub results: Vec<Hit>,
     pub selected: usize,
     /// Search provider results for `query`, in provider order.
@@ -367,7 +368,7 @@ impl Launcher {
     }
 
     fn rebuild(&mut self) {
-        let q = self.query.trim().to_lowercase();
+        let q = self.query.text.trim().to_lowercase();
         if q.is_empty() && (self.open_folder.is_some() || !self.favorites.is_empty() || !self.folders.is_empty()) {
             let windows = if self.open_folder.is_some() { Vec::new() } else { (0..self.windows.len()).map(Hit::Window).collect() };
             self.results = windows.into_iter().chain(self.browse()).collect();
@@ -379,7 +380,7 @@ impl Launcher {
             .enumerate()
             .filter(|(_, w)| q.is_empty() || w.title.to_lowercase().contains(&q) || w.app_id.to_lowercase().contains(&q))
             .map(|(i, _)| Hit::Window(i))
-            .chain(search(&self.apps, &self.query).into_iter().map(Hit::App))
+            .chain(search(&self.apps, &self.query.text).into_iter().map(Hit::App))
             .chain(if q.is_empty() { Vec::new() } else { search_rows(&self.external) })
             .collect();
     }
@@ -432,27 +433,36 @@ impl Launcher {
         }
     }
 
+    /// Type `text` at the caret (over the selection).
     pub fn type_text(&mut self, text: &str) {
-        let printable: String = text.chars().filter(|c| !c.is_control()).collect();
-        if !printable.is_empty() {
-            self.query.push_str(&printable);
-            self.refilter();
-        }
+        self.edit(|q| q.insert(text));
     }
 
-    /// Replace the query (an assistive technology set the field's text).
+    /// Replace the query (an assistive technology set the field's text):
+    /// the caret goes to its end.
     pub fn set_query(&mut self, query: &str) {
         let query: String = query.chars().filter(|c| !c.is_control()).collect();
-        if query != self.query {
-            self.query = query;
+        if query != self.query.text {
+            self.query.set(&query);
             self.refilter();
         }
     }
 
     pub fn backspace(&mut self) {
-        if self.query.pop().is_some() {
+        self.edit(|q| q.backspace());
+    }
+
+    /// Edit the search field with `f`; the results follow when its text
+    /// changed (the caret or the selection alone keep them). True if the
+    /// text changed.
+    pub fn edit(&mut self, f: impl FnOnce(&mut crate::text_edit::TextEdit)) -> bool {
+        let before = self.query.text.clone();
+        f(&mut self.query);
+        let changed = self.query.text != before;
+        if changed {
             self.refilter();
         }
+        changed
     }
 
     /// Move the selection by `delta`, clamped to the results.
@@ -622,11 +632,11 @@ mod tests {
         assert_eq!(l.selected, 0, "typing resets selection");
         assert_eq!(l.selected_app().unwrap().name, "Text Editor");
         l.type_text("\u{8}\t");
-        assert_eq!(l.query, "te", "control characters ignored");
+        assert_eq!(l.query.text, "te", "control characters ignored");
         l.backspace();
         l.backspace();
         l.backspace();
-        assert_eq!(l.query, "");
+        assert_eq!(l.query.text, "");
         assert_eq!(l.results.len(), 4);
     }
 

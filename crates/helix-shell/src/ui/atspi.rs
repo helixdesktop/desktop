@@ -706,9 +706,9 @@ impl Ui {
         let (_, _, selected, _, _, _) = view.grid.a11y();
         let grid_focus = !results && selected.is_some();
         // Painted from SEARCH_TEXT_X at the Entry size (see `search_field`).
-        let advances = self.text.as_ref().map(|t| t.advances(&model.query, size::ENTRY)).unwrap_or_default();
-        let chars = crate::a11y::Chars { x: (field.x + super::SEARCH_TEXT_X) as f32, y: field.y, h: field.h, advances };
-        let search = Node::text_field(Role::SearchInput, tr("Search"), &model.query, field.into()).id("search").chars(chars);
+        let (tx, room) = super::search_text_room(field);
+        let search = Node::text_field(Role::SearchInput, tr("Search"), &model.query.text, field.into()).id("search");
+        let search = super::text_entry::a11y(search, self.text.as_ref(), &model.query, size::ENTRY, (tx as f32, room), (field.y, field.h));
         let mut out = vec![search.focused(!results && !grid_focus)];
         if results {
             out.push(results_node(model, &view.rows));
@@ -766,7 +766,7 @@ pub(super) fn results_node(model: &Launcher, rows: &[(Rect, usize)]) -> Node {
     let nodes = rows.iter().filter_map(|&(r, result)| Some((r, result, *model.results.get(result)?))).map(|(r, result, hit)| {
         let (label, _) = model.row_label(hit);
         let label = match hit {
-            launcher::Hit::More(_) => trf!("Search for “{query}” in {label}", query = model.query.trim(), label = label),
+            launcher::Hit::More(_) => trf!("Search for “{query}” in {label}", query = model.query.text.trim(), label = label),
             _ => label.to_owned(),
         };
         let tag = match hit {

@@ -98,6 +98,7 @@ mod lock_extras;
 mod mirror;
 mod scale;
 mod status;
+mod text_entry;
 mod tray;
 mod window_menu;
 mod workspace_popup;
@@ -936,32 +937,38 @@ const FOOTER_HIT: usize = usize::MAX - 1;
 /// Paint a search field at `r` (helixdesktop/spec `components/README.md`,
 /// "Text fields"): a pill with the search symbol at its start, `query`
 /// (else `placeholder`, dimmed) after it at the Entry size, the caret
-/// while `focused`, and a round clear button at its end while there is a
-/// query (in `clear`'s look). Returns where the clear button is.
+/// at its end while `focused`, and a round clear button at its end while
+/// there is a query. Returns where the clear button is.
 fn search_field(canvas: &mut Canvas, text: Option<&Text>, r: Rect, query: &str, placeholder: &str, focused: bool) -> Option<Rect> {
-    search_field_look(canvas, text, r, (query, placeholder), focused, theme::Look::default())
+    search_field_look(canvas, text, r, (&crate::text_edit::TextEdit::new(query), placeholder), focused, theme::Look::default())
 }
 
-/// [`search_field`] with its clear button in `clear`'s look.
-fn search_field_look(canvas: &mut Canvas, text: Option<&Text>, r: Rect, (query, placeholder): (&str, &str), focused: bool, clear: theme::Look) -> Option<Rect> {
+/// Where a search field `r` draws its text from, and how wide it may be.
+fn search_text_room(r: Rect) -> (i32, f32) {
+    let tx = r.x + theme::grow(SEARCH_TEXT_X);
+    let d = r.h - 16;
+    (tx, (r.x + r.w - tx - d - 16) as f32)
+}
+
+/// [`search_field`] for `query`'s text, caret and selection, with its
+/// clear button in `clear`'s look.
+fn search_field_look(canvas: &mut Canvas, text: Option<&Text>, r: Rect, (query, placeholder): (&crate::text_edit::TextEdit, &str), focused: bool, clear: theme::Look) -> Option<Rect> {
     theme::field(canvas, (r.x, r.y, r.w, r.h), focused, true);
     let cy = f64::from(r.y) + f64::from(r.h) / 2.0;
     // The symbols grow with the text, as the field does.
     let k = f64::from(theme::text_scale());
     theme::search_symbol(canvas, f64::from(r.x) + 24.0 * k, cy, 16.0 * k, if query.is_empty() { DIM_FG } else { FG });
-    let tx = r.x + theme::grow(SEARCH_TEXT_X);
+    let (tx, room) = search_text_room(r);
     let d = r.h - 16;
-    let room = (r.x + r.w - tx - d - 16) as f32;
     let base = baseline(text, r.y, r.h, size::ENTRY);
     if query.is_empty() {
         // Room for the caret before the placeholder.
         label(text, canvas, placeholder, (tx + if focused { 6 } else { 0 }) as f32, base, size::ENTRY, hint_text(), room);
+        if focused {
+            caret(canvas, r, tx + 1, size::ENTRY);
+        }
     } else {
-        label(text, canvas, query, tx as f32, base, size::ENTRY, FG, room);
-    }
-    if focused {
-        let x = tx + text.map_or(0.0, |t| t.width(query, size::ENTRY).min(room)) as i32 + 1;
-        caret(canvas, r, x, size::ENTRY);
+        text_entry::paint(canvas, text, r, query, (tx as f32, base, room), size::ENTRY, focused);
     }
     if query.is_empty() {
         return None;
@@ -1653,7 +1660,7 @@ impl Ui {
     /// Ask the search providers when the launcher's query changed.
     pub(super) fn search_changed(&mut self) {
         let Some(view) = &self.launcher else { return };
-        let query = view.model.query.clone();
+        let query = view.model.query.text.clone();
         if self.searched_query.as_deref() == Some(query.as_str()) {
             return;
         }
@@ -1696,12 +1703,12 @@ impl Ui {
                 }
                 let view = self.launcher.as_ref().expect("checked above");
                 let hit = &view.model.external[i];
-                let _ = self.requests.send(UiRequest::SearchActivate { provider: hit.provider, id: hit.id.clone(), query: view.model.query.clone() });
+                let _ = self.requests.send(UiRequest::SearchActivate { provider: hit.provider, id: hit.id.clone(), query: view.model.query.text.clone() });
             }
             Some(launcher::Hit::More(i)) => {
                 let hit = &view.model.external[i];
                 tracing::info!(app = hit.app, "opening the search in its app");
-                let _ = self.requests.send(UiRequest::SearchLaunch { provider: hit.provider, query: view.model.query.clone() });
+                let _ = self.requests.send(UiRequest::SearchLaunch { provider: hit.provider, query: view.model.query.text.clone() });
             }
             Some(launcher::Hit::App(i)) => {
                 let app = &view.model.apps[i];
@@ -2481,7 +2488,7 @@ impl Ui {
         let shown = paint_results(&mut canvas, fonts, &view.model, (&row_icons, &heading_icons), (bx, list_top, bw, h as i32 - 24), (view.hover, view.pressed), &mut view.scroll);
         view.rows = shown.rows;
         view.footer = shown.footer;
-        tracing::debug!(start = shown.start, above = shown.more.0, below = shown.more.1, rows = view.rows.len(), hover = ?view.hover, "launcher results");
+        tracing::debug!(start = shown.start, above = shown.more.0, below = shown.more.1, rows = view.rows.len(), hover = ?view.hover, caret = view.model.query.caret, chars = view.model.query.len(), "launcher results");
         view.content = Rect { x: bx, y: by, w: bw, h: list_top + shown.height - by };
 
         let surface = view.layer.wl_surface();
@@ -2492,10 +2499,13 @@ impl Ui {
     }
 
     fn launcher_key(&mut self, event: &KeyEvent) {
+        // The grid takes the arrow keys while the search is empty (as in
+        // GNOME's app grid); with something typed they are the field's.
         if self.grid_key(event.keysym) {
             return;
         }
         let ctrl = self.ctrl_held;
+        let mods = self.mods;
         let Some(view) = self.launcher.as_mut() else { return };
         match event.keysym {
             Keysym::Escape => {
@@ -2525,10 +2535,17 @@ impl Ui {
             Keysym::Down => view.model.move_selection(1),
             Keysym::Page_Up => view.model.move_selection(-(MAX_ROWS as isize)),
             Keysym::Page_Down => view.model.move_selection(MAX_ROWS as isize),
-            Keysym::BackSpace => view.model.backspace(),
             _ => {
-                if let Some(text) = &event.utf8 {
-                    view.model.type_text(text);
+                // The field's keys: the caret, the selection, typing.
+                let mut used = false;
+                let changed = view.model.edit(|q| used = text_entry::edit_key(q, event.keysym, &mods, event.utf8.as_deref()));
+                if !used {
+                    return;
+                }
+                if !changed {
+                    // Only the caret or the selection moved.
+                    self.draw_launcher();
+                    return;
                 }
             }
         }
@@ -5376,7 +5393,7 @@ fn paint_results(
     let overflow = heights.iter().sum::<i32>() > room;
     let room = if overflow { (room - footer_h).max(row_h) } else { room };
     let keep = items.iter().position(|i| *i == launcher::ListItem::Row(model.selected)).unwrap_or(0);
-    let start = scroll.place(&model.query, &heights, &headings, keep, room);
+    let start = scroll.place(&model.query.text, &heights, &headings, keep, room);
     let mut shown = Vec::new();
     let mut used = 0;
     for (item, ih) in items.iter().zip(&heights).skip(start) {
@@ -5449,7 +5466,7 @@ fn paint_results(
         let more = matches!(hit, launcher::Hit::More(_));
         let more_label;
         let name = if more {
-            more_label = trf!("Search for “{query}” in {name}", query = model.query.trim(), name = name);
+            more_label = trf!("Search for “{query}” in {name}", query = model.query.text.trim(), name = name);
             more_label.as_str()
         } else {
             name

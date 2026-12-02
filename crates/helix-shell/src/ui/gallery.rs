@@ -347,9 +347,45 @@ fn launcher_results() {
         let bx = (w as i32 - bw) / 2;
         let by = (h as i32 / 6).max(panel_height() as i32 + 24);
         let field = Rect { x: bx, y: by, w: bw, h: helix_draw::theme::grow(SEARCH_H) };
-        search_field(canvas, text.as_ref(), field, &model.query, "", true);
+        search_field(canvas, text.as_ref(), field, &model.query.text, "", true);
         paint_results(canvas, (text.as_ref(), bold.as_ref()), &model, (&rows, &headings), (bx, by + field.h + 8, bw, h as i32 - 24), (Some(3), None), &mut Default::default());
     });
+}
+
+/// The launcher's search field as a text box (helixdesktop/desktop#322,
+/// `launcher-edit-…`): the caret inside the text, a selection, a long
+/// text scrolled to the caret; and right to left (`launcher-edit-rtl`):
+/// Hebrew text with its caret and selection, and Latin text, in a
+/// mirrored layout.
+#[test]
+#[ignore]
+fn launcher_edit() {
+    use crate::text_edit::TextEdit;
+    let Some(dir) = dir() else { return };
+    let text = Text::load();
+    let fields = |canvas: &mut Canvas, (w, _): (usize, usize), edits: &[TextEdit]| {
+        canvas.fill(SCRIM);
+        let bw = helix_draw::theme::grow(SEARCH_W).min(w as i32 - 48);
+        let bx = (w as i32 - bw) / 2;
+        for (i, edit) in edits.iter().enumerate() {
+            let field = Rect { x: bx, y: 60 + i as i32 * 90, w: bw, h: helix_draw::theme::grow(SEARCH_H) };
+            search_field_look(canvas, text.as_ref(), field, (edit, ""), true, theme::Look::default());
+        }
+    };
+    let mut caret = TextEdit::new("text editor");
+    caret.move_to(4, false);
+    let selected = TextEdit::selecting("text editor", 5, 11);
+    let mut long = TextEdit::new("a search much longer than the field is wide, so that it scrolls back to keep the caret in view as it moves on");
+    long.move_to(95, false);
+    let ltr = [caret, selected, long];
+    in_looks(&dir, "launcher-edit", (1280, 400), &mut |canvas, size| fields(canvas, size, &ltr));
+    let mut hebrew_caret = TextEdit::new("עורך טקסט");
+    hebrew_caret.move_to(2, false);
+    let hebrew_selected = TextEdit::selecting("עורך טקסט", 0, 4);
+    let mixed = TextEdit::selecting("text עורך", 5, 9);
+    helix_draw::set_rtl(true);
+    render(&dir, "launcher-edit-rtl", DARK, (1280, 400, 1.0), |canvas| fields(canvas, (1280, 400), &[hebrew_caret, hebrew_selected, mixed, TextEdit::new("text editor")]));
+    helix_draw::set_rtl(false);
 }
 
 /// The launcher with more results than fit (helixdesktop/desktop#104,
@@ -374,7 +410,7 @@ fn launcher_more_results() {
         let bx = (w as i32 - bw) / 2;
         let by = (h as i32 / 6).max(panel_height() as i32 + 24);
         let field = Rect { x: bx, y: by, w: bw, h: helix_draw::theme::grow(SEARCH_H) };
-        search_field(canvas, text.as_ref(), field, &model.query, "", true);
+        search_field(canvas, text.as_ref(), field, &model.query.text, "", true);
         let mut scroll = ListScroll::default();
         let area = (bx, by + field.h + 8, bw, h as i32 - 24);
         let paint = |canvas: &mut Canvas, scroll: &mut ListScroll| paint_results(canvas, (text.as_ref(), bold.as_ref()), model, (&icons, &icons), area, (hover, None), scroll);
