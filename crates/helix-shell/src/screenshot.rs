@@ -37,11 +37,6 @@ pub const MAX_DELAY: u32 = 99;
 /// The delays the overlay's timer menu offers (seconds; 0 is none).
 pub const TIMER_CHOICES: [u32; 4] = [0, 3, 5, 10];
 
-/// Whether the annotator (helixdesktop/apps#218) exists yet: until it
-/// does, its entry points (the overlay's "annotate before saving" toggle
-/// and the notification's Annotate button) stay hidden.
-pub const ANNOTATOR: bool = false;
-
 /// A rectangle in logical layout coordinates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Rect {
@@ -117,8 +112,10 @@ pub enum PickMode {
     /// The capture overlay (helixdesktop/spec
     /// `org.helixdesktop.Screenshot.md`, "Capture overlay"): its toolbar
     /// starting on `kind`, with Record chosen or not, whether recording
-    /// may be chosen at all, the pointer shown or not and the timer.
-    Overlay { kind: Kind, record: bool, allow_record: bool, pointer: bool, delay: u32 },
+    /// may be chosen at all, the pointer shown or not, the timer, and
+    /// whether "Annotate Before Saving" is offered (the annotator,
+    /// helixdesktop/apps#218, is installed).
+    Overlay { kind: Kind, record: bool, allow_record: bool, pointer: bool, delay: u32, annotate: bool },
     /// One kind straight away, with no toolbar (the direct shortcuts and
     /// `helix-screenshot --mode`): a region is taken when the drag ends, a
     /// window or monitor when clicked.
@@ -133,8 +130,9 @@ pub enum Picked {
     Area(Rect),
     Point(i32, i32),
     /// The overlay's or a direct pick's choice: what, recorded or not,
-    /// with the pointer or not, after a delay (seconds) or at once.
-    Shot { target: Shot, record: bool, pointer: bool, delay: u32 },
+    /// with the pointer or not, after a delay (seconds) or at once, and
+    /// to be annotated before saving or not.
+    Shot { target: Shot, record: bool, pointer: bool, delay: u32, annotate: bool },
 }
 
 /// What a pick chose to capture.
@@ -565,7 +563,7 @@ impl Screens {
         if req.screen {
             self.countdown(req.delay).await;
             let (png, area) = self.capture_bytes(Target::Screen, req.pointer).await?;
-            return self.deliver(&mut req, png, area).await;
+            return self.deliver(&mut req, png, area, false).await;
         }
         if let (Some(kind), true) = (req.kind, req.active) {
             self.countdown(req.delay).await;
@@ -575,7 +573,7 @@ impl Screens {
                 Kind::Region => return Err(ShootError::Capture(CaptureError::Invalid)),
             };
             let (png, area) = self.capture_bytes(target, req.pointer).await?;
-            return self.deliver(&mut req, png, area).await;
+            return self.deliver(&mut req, png, area, false).await;
         }
         let mode = match req.kind {
             Some(kind) => {
@@ -583,12 +581,16 @@ impl Screens {
                 self.countdown(req.delay).await;
                 PickMode::Direct(kind)
             }
-            None => PickMode::Overlay { kind: Kind::Region, record: req.record && req.allow_record, allow_record: req.allow_record, pointer: req.pointer, delay: req.delay },
+            None => {
+                // Annotating needs the file, and the annotator.
+                let annotate = req.save && tokio::task::spawn_blocking(|| crate::screenshot_edit::annotator().is_some()).await.unwrap_or(false);
+                PickMode::Overlay { kind: Kind::Region, record: req.record && req.allow_record, allow_record: req.allow_record, pointer: req.pointer, delay: req.delay, annotate }
+            }
         };
         // The overlay may turn Show Pointer on: freeze with it too.
         let freeze = if req.freeze { self.freeze(req.pointer || req.kind.is_none()).await } else { None };
-        let (shot, record, pointer, delay) = match self.pick_over(mode, freeze.as_ref().map(|f| f.plain.clone())).await {
-            Picked::Shot { target, record, pointer, delay } => (target, record, pointer, delay),
+        let (shot, record, pointer, delay, annotate) = match self.pick_over(mode, freeze.as_ref().map(|f| f.plain.clone())).await {
+            Picked::Shot { target, record, pointer, delay, annotate } => (target, record, pointer, delay, annotate),
             Picked::Busy => return Err(ShootError::Busy),
             _ => return Err(ShootError::Cancelled),
         };
@@ -615,11 +617,13 @@ impl Screens {
             };
             self.capture_bytes(target, pointer).await?
         };
-        self.deliver(&mut req, png, area).await
+        self.deliver(&mut req, png, area, annotate).await
     }
 
-    /// Flash, write, save, copy and announce a screenshot.
-    async fn deliver(&self, req: &mut Request, png: Vec<u8>, area: Rect) -> Result<Outcome, ShootError> {
+    /// Flash, write, save, copy and announce a screenshot; or, to
+    /// `annotate` it (the overlay's "Annotate Before Saving"), save it and
+    /// open it in the annotator, which then saves, copies or not.
+    async fn deliver(&self, req: &mut Request, png: Vec<u8>, area: Rect, annotate: bool) -> Result<Outcome, ShootError> {
         if req.flash {
             self.flash(area);
         }
@@ -642,6 +646,11 @@ impl Screens {
         } else {
             None
         };
+        if let (true, Some(file)) = (annotate, path.clone()) {
+            let opened = file.clone();
+            tokio::task::spawn_blocking(move || crate::screenshot_edit::annotate(&opened));
+            return Ok(Outcome::Taken { path: Some(file), area });
+        }
         if req.copy {
             match memfd().map(|mut file| file.write_all(&png).and_then(|_| file.rewind()).map(|_| file)) {
                 Some(Ok(file)) => {

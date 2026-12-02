@@ -5154,3 +5154,7 @@ msgstr "타이머"
 #: crates/helix-shell/src/ui/capture.rs:1007
 msgid "Screen at {x}, {y}: {w} × {h}"
 msgstr "{x}, {y}의 화면: {w} × {h}"
+
+#: crates/helix-shell/src/ui/capture.rs
+msgid "R, W, C: region, window, screen · V: record · P: pointer · T: timer · A: annotate · Enter: capture · Esc: cancel"
+msgstr "R, W, C: 범위, 창, 화면 · V: 녹화 · P: 포인터 · T: 타이머 · A: 주석 · Enter: 캡처 · Esc: 취소"

@@ -5109,3 +5109,7 @@ msgstr "定时器"
 #: crates/helix-shell/src/ui/capture.rs:1007
 msgid "Screen at {x}, {y}: {w} × {h}"
 msgstr "位于 {x}, {y} 的屏幕：{w} × {h}"
+
+#: crates/helix-shell/src/ui/capture.rs
+msgid "R, W, C: region, window, screen · V: record · P: pointer · T: timer · A: annotate · Enter: capture · Esc: cancel"
+msgstr "R、W、C：区域、窗口、屏幕 · V：录制 · P：指针 · T：定时器 · A：标注 · Enter：捕获 · Esc：取消"

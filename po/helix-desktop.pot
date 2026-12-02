@@ -1722,7 +1722,7 @@ msgstr ""
 #: crates/helix-shell/src/mount_handler.rs:174
 #: crates/helix-shell/src/network_agent.rs:206
 #: crates/helix-shell/src/network_agent.rs:482
-#: crates/helix-shell/src/notifications.rs:658
+#: crates/helix-shell/src/notifications.rs:659
 #: crates/helix-shell/src/obex.rs:500 crates/helix-shell/src/obex.rs:548
 #: crates/helix-shell/src/polkit.rs:236 crates/helix-shell/src/polkit.rs:327
 #: crates/helix-shell/src/portal_dialog.rs:122
@@ -1935,8 +1935,8 @@ msgstr ""
 
 #: crates/helix-portals/src/file_chooser.rs:202
 #: crates/helix-shell/src/file_chooser.rs:90
-#: crates/helix-shell/src/notifications.rs:333
-#: crates/helix-shell/src/notifications.rs:488
+#: crates/helix-shell/src/notifications.rs:334
+#: crates/helix-shell/src/notifications.rs:489
 #: crates/helix-shell/src/portal_dialog.rs:121
 #: crates/helix-shell/src/ui/desktop_icons.rs:29
 #: crates/helix-shell/src/ui/dock.rs:1525
@@ -2017,7 +2017,7 @@ msgid "The number of copies must be 1 to 999."
 msgstr ""
 
 #: crates/helix-portals/src/screenshot.rs:86
-#: crates/helix-shell/src/screenshot.rs:757
+#: crates/helix-shell/src/screenshot.rs:766
 msgid "Screenshot From {stamp}.png"
 msgstr ""
 
@@ -2662,7 +2662,7 @@ msgid "Do not unplug until finished."
 msgstr ""
 
 #: crates/helix-shell/src/media.rs:409
-#: crates/helix-shell/src/notifications.rs:377
+#: crates/helix-shell/src/notifications.rs:378
 msgid "Removable Media"
 msgstr ""
 
@@ -2894,7 +2894,7 @@ msgid "{day} {time}"
 msgstr ""
 
 #: crates/helix-shell/src/notifications.rs:209
-#: crates/helix-shell/src/notifications.rs:436
+#: crates/helix-shell/src/notifications.rs:437
 msgid "Agent: {agent}"
 msgstr ""
 
@@ -2910,113 +2910,113 @@ msgstr ""
 msgid "Reminder"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:311
+#: crates/helix-shell/src/notifications.rs:312
 msgid "You can paste the image from the clipboard."
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:312
-#: crates/helix-shell/src/notifications.rs:487
+#: crates/helix-shell/src/notifications.rs:313
+#: crates/helix-shell/src/notifications.rs:488
 msgid "Saved as {name}."
-msgstr ""
-
-#: crates/helix-shell/src/notifications.rs:318
-#: crates/helix-shell/src/notifications.rs:346
-#: crates/helix-shell/src/ui/atspi.rs:488
-#: crates/helix-shell/src/ui/capture.rs:505
-#: crates/helix-shell/src/ui/capture.rs:608
-msgid "Screenshot"
 msgstr ""
 
 #: crates/helix-shell/src/notifications.rs:319
 #: crates/helix-shell/src/notifications.rs:347
+#: crates/helix-shell/src/ui/atspi.rs:488
+#: crates/helix-shell/src/ui/capture.rs:512
+#: crates/helix-shell/src/ui/capture.rs:615
+msgid "Screenshot"
+msgstr ""
+
+#: crates/helix-shell/src/notifications.rs:320
+#: crates/helix-shell/src/notifications.rs:348
 msgid "Screenshot captured"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:334
-#: crates/helix-shell/src/notifications.rs:488
+#: crates/helix-shell/src/notifications.rs:335
+#: crates/helix-shell/src/notifications.rs:489
 msgid "Show in Files"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:335
+#: crates/helix-shell/src/notifications.rs:336
 msgid "Copy"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:336
+#: crates/helix-shell/src/notifications.rs:337
 msgid "Delete"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:339
+#: crates/helix-shell/src/notifications.rs:340
 msgid "Edit with {app}"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:342
+#: crates/helix-shell/src/notifications.rs:343
 msgid "Annotate"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:374
+#: crates/helix-shell/src/notifications.rs:375
 #: crates/helix-shell/src/ui/dock.rs:1527
 msgid "Eject"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:374
+#: crates/helix-shell/src/notifications.rs:375
 msgid "Open with Files"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:395
+#: crates/helix-shell/src/notifications.rs:396
 #: crates/helix-shell/src/panel_layout.rs:55
 msgid "Power"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:463
+#: crates/helix-shell/src/notifications.rs:464
 msgid "{title} is ready"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:485
+#: crates/helix-shell/src/notifications.rs:486
 msgid "Screencast"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:486
+#: crates/helix-shell/src/notifications.rs:487
 msgid "Screencast recorded"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:653
+#: crates/helix-shell/src/notifications.rs:654
 msgid "Reply to {}"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:656
-#: crates/helix-shell/src/notifications.rs:978
+#: crates/helix-shell/src/notifications.rs:657
+#: crates/helix-shell/src/notifications.rs:980
 msgid "Reply"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:657
+#: crates/helix-shell/src/notifications.rs:658
 #: crates/helix-shell/src/obex.rs:517 crates/helix-shell/src/obex.rs:547
 msgid "Send"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:834
+#: crates/helix-shell/src/notifications.rs:836
 #: crates/helix-shell/src/ui/desktop_icons.rs:379
 msgid "Application"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:979
+#: crates/helix-shell/src/notifications.rs:981
 #: crates/helix-shell/src/obex.rs:458
 msgid "Accept"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:980
+#: crates/helix-shell/src/notifications.rs:982
 #: crates/helix-shell/src/obex.rs:459
 msgid "Decline"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:981
+#: crates/helix-shell/src/notifications.rs:983
 msgid "Hang Up"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:982
+#: crates/helix-shell/src/notifications.rs:984
 msgid "Speaker On"
 msgstr ""
 
-#: crates/helix-shell/src/notifications.rs:983
+#: crates/helix-shell/src/notifications.rs:985
 msgid "Speaker Off"
 msgstr ""
 
@@ -3312,8 +3312,8 @@ msgstr ""
 msgid "An application"
 msgstr ""
 
-#: crates/helix-shell/src/screenshot.rs:636
-#: crates/helix-shell/src/screenshot.rs:639
+#: crates/helix-shell/src/screenshot.rs:640
+#: crates/helix-shell/src/screenshot.rs:643
 msgid "Cannot save {path}: {e}"
 msgstr ""
 
@@ -3917,8 +3917,8 @@ msgstr ""
 
 #: crates/helix-shell/src/ui/atspi.rs:742
 #: crates/helix-shell/src/ui/atspi.rs:832
-#: crates/helix-shell/src/ui/capture.rs:597
-#: crates/helix-shell/src/ui/capture.rs:599
+#: crates/helix-shell/src/ui/capture.rs:604
+#: crates/helix-shell/src/ui/capture.rs:606
 #: crates/helix-shell/src/ui/dock.rs:1445
 #: crates/helix-shell/src/ui/window_menu.rs:122
 msgid "Close"
@@ -4167,126 +4167,132 @@ msgstr[1] ""
 msgid "{start} to {end}, {duration}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:284
+#: crates/helix-shell/src/ui/capture.rs:285
 msgid "Area at {x}, {y}: {w} × {h}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:285
+#: crates/helix-shell/src/ui/capture.rs:286
 msgid "Point at {x}, {y}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:396
+#: crates/helix-shell/src/ui/capture.rs:402
 msgid ""
 "Drag, or arrows to move and Ctrl+arrows to resize · Enter to confirm · Esc "
 "to cancel"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:397
+#: crates/helix-shell/src/ui/capture.rs:403
 msgid "Click, or arrows and Enter, to pick a color · Esc to cancel"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:398
+#: crates/helix-shell/src/ui/capture.rs:404
 msgid "Click a window, or arrows and Enter, to capture it · Esc to cancel"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:399
+#: crates/helix-shell/src/ui/capture.rs:405
 msgid "Click a screen, or arrows and Enter, to capture it · Esc to cancel"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:400
+#: crates/helix-shell/src/ui/capture.rs:406
+msgid ""
+"R, W, C: region, window, screen · V: record · P: pointer · T: timer · A: "
+"annotate · Enter: capture · Esc: cancel"
+msgstr ""
+
+#: crates/helix-shell/src/ui/capture.rs:407
 msgid ""
 "R, W, C: region, window, screen · V: record · P: pointer · T: timer · Enter: "
 "capture · Esc: cancel"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:407
+#: crates/helix-shell/src/ui/capture.rs:414
 msgid "No Timer"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:408
+#: crates/helix-shell/src/ui/capture.rs:415
 msgid "3 Seconds"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:409
+#: crates/helix-shell/src/ui/capture.rs:416
 msgid "5 Seconds"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:410
+#: crates/helix-shell/src/ui/capture.rs:417
 msgid "10 Seconds"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:466
+#: crates/helix-shell/src/ui/capture.rs:473
 msgid "{w} × {h}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:500
+#: crates/helix-shell/src/ui/capture.rs:507
 msgid "Region"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:501
+#: crates/helix-shell/src/ui/capture.rs:508
 msgid "Window"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:502
+#: crates/helix-shell/src/ui/capture.rs:509
 msgid "Screen"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:505
+#: crates/helix-shell/src/ui/capture.rs:512
 msgid "Record"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:507
+#: crates/helix-shell/src/ui/capture.rs:514
 msgid "Timer: {delay}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:508
+#: crates/helix-shell/src/ui/capture.rs:515
 msgid "Show Pointer"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:510
+#: crates/helix-shell/src/ui/capture.rs:517
 msgid "Annotate Before Saving"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:559
-#: crates/helix-shell/src/ui/capture.rs:583
-#: crates/helix-shell/src/ui/capture.rs:597
+#: crates/helix-shell/src/ui/capture.rs:566
+#: crates/helix-shell/src/ui/capture.rs:590
+#: crates/helix-shell/src/ui/capture.rs:604
 msgid "{name} ({key})"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:561
-#: crates/helix-shell/src/ui/capture.rs:585
-#: crates/helix-shell/src/ui/capture.rs:599
+#: crates/helix-shell/src/ui/capture.rs:568
+#: crates/helix-shell/src/ui/capture.rs:592
+#: crates/helix-shell/src/ui/capture.rs:606
 msgid "Key: {key}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:577
+#: crates/helix-shell/src/ui/capture.rs:584
 msgid "Capture"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:577
+#: crates/helix-shell/src/ui/capture.rs:584
 msgid "Start Recording"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:583
-#: crates/helix-shell/src/ui/capture.rs:585
+#: crates/helix-shell/src/ui/capture.rs:590
+#: crates/helix-shell/src/ui/capture.rs:592
 #: crates/helix-shell/src/ui/osk.rs:884
 msgid "Enter"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:597
-#: crates/helix-shell/src/ui/capture.rs:599
+#: crates/helix-shell/src/ui/capture.rs:604
+#: crates/helix-shell/src/ui/capture.rs:606
 msgid "Esc"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:632
+#: crates/helix-shell/src/ui/capture.rs:639
 msgid "Timer"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:1011
+#: crates/helix-shell/src/ui/capture.rs:1019
 msgid "Screen at {x}, {y}: {w} × {h}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:1040
+#: crates/helix-shell/src/ui/capture.rs:1048
 msgid "Selected: {w} × {h}"
 msgstr ""
 

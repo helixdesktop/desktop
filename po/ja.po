@@ -5191,3 +5191,7 @@ msgstr "タイマー"
 #: crates/helix-shell/src/ui/capture.rs:1007
 msgid "Screen at {x}, {y}: {w} × {h}"
 msgstr "{x}, {y} の画面: {w} × {h}"
+
+#: crates/helix-shell/src/ui/capture.rs
+msgid "R, W, C: region, window, screen · V: record · P: pointer · T: timer · A: annotate · Enter: capture · Esc: cancel"
+msgstr "R、W、C: 範囲、ウィンドウ、画面 · V: 録画 · P: ポインター · T: タイマー · A: 注釈 · Enter: キャプチャ · Esc: キャンセル"

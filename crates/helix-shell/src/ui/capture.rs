@@ -15,7 +15,7 @@ use smithay_client_toolkit::reexports::client::protocol::wl_output::WlOutput;
 use tokio::sync::oneshot;
 
 use super::*;
-use crate::screenshot::{CaptureError, Frozen, Job, Kind, PickMode, Picked, Rect as Area, Shot, Target, ANNOTATOR, TIMER_CHOICES};
+use crate::screenshot::{CaptureError, Frozen, Job, Kind, PickMode, Picked, Rect as Area, Shot, Target, TIMER_CHOICES};
 use helix_i18n::tr;
 
 const BTN_RIGHT: u32 = 0x111;
@@ -162,7 +162,8 @@ enum Tool {
     Timer,
     /// A timer menu item: this many seconds (0: none).
     Delay(u32),
-    /// "Annotate before saving" (hidden until helixdesktop/apps#218).
+    /// "Annotate Before Saving" (when the annotator, helixdesktop/apps#218,
+    /// is installed).
     Annotate,
     Capture,
     /// Close (cancel), as Escape.
@@ -302,7 +303,9 @@ struct ShotState {
     pointer: bool,
     /// The timer (seconds; 0: none).
     delay: u32,
-    /// Annotate before saving (helixdesktop/apps#218; hidden for now).
+    /// "Annotate Before Saving" is offered (the annotator is installed),
+    /// and chosen.
+    annotator: bool,
     annotate: bool,
     /// The timer menu, open with this item (index in [`TIMER_CHOICES`])
     /// lit for the keyboard.
@@ -336,6 +339,7 @@ impl ShotState {
             allow_record,
             pointer: false,
             delay: 0,
+            annotator: false,
             annotate: false,
             menu: None,
             focus: None,
@@ -399,6 +403,7 @@ fn hint(mode: PickMode) -> &'static str {
         PickMode::Point => tr("Click, or arrows and Enter, to pick a color · Esc to cancel"),
         PickMode::Window | PickMode::Direct(Kind::Window) => tr("Click a window, or arrows and Enter, to capture it · Esc to cancel"),
         PickMode::Direct(Kind::Output) => tr("Click a screen, or arrows and Enter, to capture it · Esc to cancel"),
+        PickMode::Overlay { annotate: true, .. } => tr("R, W, C: region, window, screen · V: record · P: pointer · T: timer · A: annotate · Enter: capture · Esc: cancel"),
         PickMode::Overlay { .. } => tr("R, W, C: region, window, screen · V: record · P: pointer · T: timer · Enter: capture · Esc: cancel"),
     }
 }
@@ -508,7 +513,7 @@ fn paint_toolbar(canvas: &mut Canvas, text: Option<&crate::text::Text>, (w, h): 
     }
     let timer_name = helix_i18n::trf!("Timer: {delay}", delay = delay_name(st.delay));
     let mut options = vec![button(tr("Show Pointer"), "P", Tool::Pointer, st.pointer, true), button(&timer_name, "T", Tool::Timer, st.menu.is_some(), !st.record)];
-    if ANNOTATOR {
+    if st.annotator {
         options.push(button(tr("Annotate Before Saving"), "A", Tool::Annotate, st.annotate, !st.record));
     }
     groups.push(options);
@@ -861,9 +866,10 @@ impl Ui {
         }
         tracing::debug!(?mode, monitors = views.len(), frozen = frozen.is_some(), "picker open");
         let shot = match mode {
-            PickMode::Overlay { kind, record, allow_record, pointer, delay } => {
+            PickMode::Overlay { kind, record, allow_record, pointer, delay, annotate } => {
                 let mut st = ShotState::new(ShotMode::of(kind), record, allow_record);
                 st.pointer = pointer;
+                st.annotator = annotate;
                 // The timer's choice at or above it (at most its longest).
                 st.delay = TIMER_CHOICES.iter().copied().find(|&d| d >= delay).unwrap_or(TIMER_CHOICES[TIMER_CHOICES.len() - 1]);
                 if st.record && st.mode == ShotMode::Window {
@@ -1100,10 +1106,11 @@ impl Ui {
         let Some(picker) = self.picker.as_ref() else { return };
         let st = &picker.shot;
         let (record, pointer, delay) = (st.record, st.pointer, if st.record { 0 } else { st.delay });
+        let annotate = st.annotator && st.annotate && !record;
         if record && matches!(target, Shot::Window { .. }) {
             return;
         }
-        self.finish_pick(Picked::Shot { target, record, pointer, delay });
+        self.finish_pick(Picked::Shot { target, record, pointer, delay, annotate });
     }
 
     /// The overlay's toolbar or a key changed something.
@@ -1129,7 +1136,8 @@ impl Ui {
             }
             Tool::Record(_) => {}
             Tool::Pointer => st.pointer = !st.pointer,
-            Tool::Annotate => st.annotate = !st.annotate,
+            Tool::Annotate if st.annotator && !st.record => st.annotate = !st.annotate,
+            Tool::Annotate => {}
             Tool::Timer if st.record => {}
             Tool::Timer => {
                 st.menu = match st.menu {
@@ -1372,7 +1380,7 @@ impl Ui {
         let Some(picker) = self.picker.as_ref() else { return };
         let overlay_ui = picker.overlay();
         let st = &picker.shot;
-        let (record, menu, focus) = (st.record, st.menu, st.focus);
+        let (record, menu, focus, annotator) = (st.record, st.menu, st.focus, st.annotator);
         // The timer menu, while open, has the arrows and Enter.
         if let (true, Some(lit)) = (overlay_ui, menu) {
             let n = TIMER_CHOICES.len();
@@ -1419,7 +1427,7 @@ impl Ui {
             Keysym::v | Keysym::V if overlay_ui => self.shot_tool(Tool::Record(!record)),
             Keysym::p | Keysym::P if overlay_ui => self.shot_tool(Tool::Pointer),
             Keysym::t | Keysym::T if overlay_ui => self.shot_tool(Tool::Timer),
-            Keysym::a | Keysym::A if overlay_ui && ANNOTATOR => self.shot_tool(Tool::Annotate),
+            Keysym::a | Keysym::A if overlay_ui && annotator => self.shot_tool(Tool::Annotate),
             _ => {}
         }
     }
@@ -1758,7 +1766,7 @@ mod grip_tests {
     /// a press picks no area.
     #[test]
     fn cursors() {
-        let ui = PickMode::Overlay { kind: Kind::Region, record: false, allow_record: true, pointer: false, delay: 0 };
+        let ui = PickMode::Overlay { kind: Kind::Region, record: false, allow_record: true, pointer: false, delay: 0, annotate: false };
         let none = PointerAt::default();
         assert_eq!(cursor_for(PickMode::Area, ShotMode::Region, none), CursorShape::Crosshair);
         assert_eq!(cursor_for(PickMode::Point, ShotMode::Region, none), CursorShape::Crosshair);
@@ -1855,6 +1863,21 @@ mod grip_tests {
         assert_eq!(items, [("No Timer", false), ("3 Seconds", true), ("5 Seconds", false), ("10 Seconds", false)]);
         assert!(menu.children[2].focused, "the lit item");
         assert_eq!(st.focusable(), Vec::<Tool>::new(), "not painted into the state here");
+
+        // With the annotator installed: Annotate Before Saving (A), a
+        // toggle after the timer; it cannot be chosen while recording.
+        st = ShotState::new(ShotMode::Region, false, true);
+        st.annotator = true;
+        st.annotate = true;
+        let (placed, node) = paint_toolbar(&mut canvas, None, (1280, 720), &st);
+        let tools: Vec<Tool> = placed.iter().map(|(_, t)| *t).collect();
+        assert_eq!(&tools[tools.len() - 4..], [Tool::Timer, Tool::Annotate, Tool::Capture, Tool::Close]);
+        let annotate = node.children.iter().find(|c| c.name == "Annotate Before Saving").expect("the toggle");
+        assert_eq!((annotate.toggled, annotate.description.as_str()), (Some(true), "Key: A"));
+        st.record = true;
+        let (placed, _) = paint_toolbar(&mut canvas, None, (1280, 720), &st);
+        assert!(!placed.iter().any(|(_, t)| *t == Tool::Annotate));
+        assert_eq!(hint(PickMode::Overlay { kind: Kind::Region, record: false, allow_record: true, pointer: false, delay: 0, annotate: true }), "R, W, C: region, window, screen · V: record · P: pointer · T: timer · A: annotate · Enter: capture · Esc: cancel");
     }
 
     /// The frozen screen is copied into a monitor's buffer from its place

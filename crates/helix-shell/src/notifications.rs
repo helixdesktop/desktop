@@ -305,7 +305,8 @@ impl Center {
     /// `path` (if saved; its thumbnail then shows) and on the clipboard
     /// when `copied`; on screen for `timeout` ms (-1: the default, 0:
     /// until dismissed). A saved one has Open (clicking it), Show in Files,
-    /// Copy, Delete and, with `screenshot-edit-command` set, Edit with ….
+    /// Copy, Delete, with `screenshot-edit-command` set Edit with …, and,
+    /// with the annotator installed, Annotate.
     pub fn screenshot_captured(&self, path: Option<std::path::PathBuf>, copied: bool, timeout: i32) -> u32 {
         let body = match (&path, copied) {
             (_, true) => tr("You can paste the image from the clipboard.").to_owned(),
@@ -338,7 +339,7 @@ impl Center {
         if let Some(editor) = crate::screenshot_edit::configured() {
             actions.push(("edit".into(), trf!("Edit with {app}", app = editor.name)));
         }
-        if crate::screenshot::ANNOTATOR {
+        if crate::screenshot_edit::annotator().is_some() {
             actions.push(("annotate".into(), tr("Annotate").into()));
         }
         self.post(Notification {
@@ -708,6 +709,7 @@ impl Center {
                         }
                     }
                     "edit" => crate::screenshot_edit::open(path),
+                    "annotate" => crate::screenshot_edit::annotate(path),
                     _ => open_uri(&gio::File::for_path(path).uri()),
                 }
                 self.remove(id);

@@ -5253,3 +5253,7 @@ msgstr "Timer"
 #: crates/helix-shell/src/ui/capture.rs:1007
 msgid "Screen at {x}, {y}: {w} × {h}"
 msgstr "Schermo in {x}, {y}: {w} × {h}"
+
+#: crates/helix-shell/src/ui/capture.rs
+msgid "R, W, C: region, window, screen · V: record · P: pointer · T: timer · A: annotate · Enter: capture · Esc: cancel"
+msgstr "R, W, C: regione, finestra, schermo · V: registra · P: puntatore · T: timer · A: annota · Invio: cattura · Esc: annulla"
