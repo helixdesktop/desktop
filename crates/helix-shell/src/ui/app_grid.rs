@@ -8,7 +8,7 @@ use smithay_client_toolkit::seat::pointer::{PointerEvent, PointerEventKind, BTN_
 use crate::item_feedback::{Feedback, Look, GHOST_SCALE, LAUNCH_LINGER};
 
 use super::*;
-use crate::app_grid::{self as layout, Pages, PerPage};
+use crate::app_grid::{self as layout, Order, Pages, PerPage};
 
 /// A recent row cell's key: its app's id behind this prefix, so that its
 /// hover, focus and launch feedback is its own and not that of the same
@@ -78,6 +78,8 @@ struct Drag {
 #[derive(Default)]
 pub(super) struct GridView {
     pages: Pages,
+    /// Alphabetical, or the user's own (read when the launcher opens).
+    order: Order,
     page: usize,
     /// The selected item of the page (counting the "Recent" row's first)
     /// or of the open folder.
@@ -278,15 +280,24 @@ impl Ui {
     /// "Recent" row shown or hidden) with `cols` columns, pages holding
     /// `per_page` and `recent` as the "Recent" row.
     fn grid_refresh(grid: &mut GridView, model: &Launcher, cols: usize, per_page: PerPage, recent: Vec<String>) {
-        // The first page holding more again (the row went away): from the
-        // saved layout, so that what spilled comes back.
-        let saved = if grid.pages.is_empty() || per_page.first > grid.per_page.first { layout::read() } else { grid.pages.clone() };
-        let saved = if saved.is_empty() { grid.pages.clone() } else { saved };
+        if grid.pages.is_empty() {
+            grid.order = layout::order();
+            tracing::debug!(order = ?grid.order, "app grid order");
+        }
+        let saved = match grid.order {
+            Order::Alphabetical => Vec::new(),
+            Order::Custom => {
+                // The first page holding more again (the row went away):
+                // from the saved layout, so that what spilled comes back.
+                let saved = if grid.pages.is_empty() || per_page.first > grid.per_page.first { layout::read() } else { grid.pages.clone() };
+                if saved.is_empty() { grid.pages.clone() } else { saved }
+            }
+        };
         if grid.recent != recent && !grid.pages.is_empty() {
             // What the selection counts changed.
             grid.selected = None;
         }
-        grid.pages = layout::arrange(&saved, &grid_items(model), per_page);
+        grid.pages = layout::arrange(&saved, &grid_items(model), per_page, grid.order);
         grid.cols = cols;
         grid.per_page = per_page;
         grid.recent = recent;
@@ -331,6 +342,47 @@ impl Ui {
         self.open_menu(0, origin.0 + x as i32, origin.1 + y as i32, items, Vec::new());
     }
 
+    /// The menu of the grid's background, at surface point `at` (else
+    /// over the grid): "Sort Alphabetically", dimmed while the grid is
+    /// sorted so.
+    fn grid_background_menu(&mut self, at: Option<(f64, f64)>) {
+        let Some(view) = self.launcher.as_ref() else { return };
+        let origin = view
+            .output
+            .as_ref()
+            .and_then(|o| self.output_state.info(o))
+            .and_then(|i| i.logical_position)
+            .unwrap_or((self.primary_area.0, self.primary_area.1));
+        let area = view.grid.area;
+        let (x, y) = at.unwrap_or((f64::from(area.x + area.w / 2), f64::from(area.y + area.h / 3)));
+        let custom = view.grid.order == Order::Custom;
+        self.dock.menu_targets.clear();
+        let label = tr("Sort Alphabetically").to_owned();
+        let item = if custom {
+            self.dock_menu_item(label, super::dock::DockTarget::SortGrid)
+        } else {
+            Some(super::window_menu::Item { label, choice: super::window_menu::Choice::Disabled, checked: None, active: false, sub: Vec::new() })
+        };
+        self.dock.menu_over_launcher = true;
+        self.dock.menu_from_grid = true;
+        self.menu_by_key = at.is_none();
+        self.open_menu(0, origin.0 + x as i32, origin.1 + y as i32, vec![item], Vec::new());
+    }
+
+    /// "Sort Alphabetically": back to the alphabetical order, the saved
+    /// layout reset.
+    pub(super) fn grid_sort_alphabetically(&mut self) {
+        let Some(view) = self.launcher.as_mut() else { return };
+        layout::set_order(Order::Alphabetical);
+        tracing::info!("app grid sorted alphabetically");
+        view.grid.order = Order::Alphabetical;
+        let per_page = view.grid.per_page;
+        view.grid.pages = layout::arrange(&Vec::new(), &grid_items(&view.model), per_page, Order::Alphabetical);
+        view.grid.page = view.grid.page.min(view.grid.pages.len().saturating_sub(1));
+        view.grid.selected = None;
+        self.draw_launcher();
+    }
+
     fn item_name(model: &Launcher, id: &str) -> String {
         model.apps.iter().find(|a| a.id == id).map(|a| a.name.clone()).or_else(|| model.folders.iter().find(|f| f.id == id).map(|f| f.name.clone())).unwrap_or_default()
     }
@@ -341,6 +393,12 @@ impl Ui {
         let per_page = view.grid.per_page;
         if drop == Drop::Stay {
             return;
+        }
+        // Rearranged in Helix: the user's own order from now on.
+        if view.grid.order != Order::Custom {
+            tracing::info!("app grid in a custom order");
+            view.grid.order = Order::Custom;
+            layout::set_order(Order::Custom);
         }
         // Out of its folder first.
         if let Some(folder) = &drag.from_folder {
@@ -390,9 +448,14 @@ impl Ui {
         view.model.set_collections(favorites, folders);
         view.model.open_folder = open.and_then(|id| view.model.folders.iter().position(|f| f.id == id));
         let per_page = view.grid.per_page;
-        view.grid.pages = layout::arrange(&view.grid.pages, &grid_items(&view.model), per_page);
+        let order = view.grid.order;
+        view.grid.pages = layout::arrange(&view.grid.pages, &grid_items(&view.model), per_page, order);
         view.grid.page = view.grid.page.min(view.grid.pages.len().saturating_sub(1));
-        layout::write(&view.grid.pages);
+        // Only the user's own order is saved; an alphabetical grid leaves
+        // `app-picker-layout` alone.
+        if order == Order::Custom {
+            layout::write(&view.grid.pages);
+        }
         self.draw_launcher();
     }
 
@@ -533,6 +596,9 @@ impl Ui {
                 match view.grid.item_at(x, y) {
                     Some(key) => self.grid_menu(&key, Some((x, y))),
                     None if on_heading => self.grid_recent_menu((x, y)),
+                    // The grid's background (not the search field, not
+                    // around an open folder).
+                    None if view.grid.folder_box.is_none() && !view.content.contains(x, y) => self.grid_background_menu(Some((x, y))),
                     None => {}
                 }
             }
@@ -735,8 +801,11 @@ impl Ui {
                     (None, Some(i)) => shown.get(i).cloned(),
                     _ => None,
                 };
-                if let Some(id) = id {
-                    self.grid_menu(&id, None);
+                match id {
+                    Some(id) => self.grid_menu(&id, None),
+                    // Nothing selected: the background's menu.
+                    None if in_folder.is_none() => self.grid_background_menu(None),
+                    None => {}
                 }
                 return true;
             }

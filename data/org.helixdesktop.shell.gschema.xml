@@ -40,6 +40,11 @@
       <summary>Show recently used apps in the app grid</summary>
       <description>Whether the first page of the app grid starts with a row of the apps launched last. The row never shows while org.gnome.desktop.privacy remember-app-usage is off.</description>
     </key>
+    <key name="app-grid-custom-order" type="b">
+      <default>false</default>
+      <summary>Keep the app grid in the user's own order</summary>
+      <description>Whether the app grid follows org.gnome.shell app-picker-layout. Off, the grid is sorted alphabetically by name (a layout GNOME Shell left behind is ignored). Helix turns it on when the user rearranges the grid by dragging, and "Sort Alphabetically" in the grid's background menu turns it off and resets app-picker-layout.</description>
+    </key>
     <key name="allow-tearing" type="b">
       <default>true</default>
       <summary>Let full-screen games tear for lower latency</summary>

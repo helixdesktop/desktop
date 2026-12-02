@@ -57,6 +57,8 @@ pub(super) enum DockTarget {
     Previews(String),
     /// Forget the app grid's recent apps (its "Recent" row's menus).
     ClearRecent,
+    /// Sort the app grid alphabetically (its background's menu).
+    SortGrid,
 }
 
 /// An edge strip's input region: its size, and the hole left for the bar.
@@ -1688,7 +1690,7 @@ impl Ui {
             match &target {
                 DockTarget::TogglePin(_) => {}
                 DockTarget::Quit(_) => {}
-                DockTarget::ClearRecent => {}
+                DockTarget::ClearRecent | DockTarget::SortGrid => {}
                 _ => self.close_launcher(true),
             }
         }
@@ -1734,6 +1736,7 @@ impl Ui {
                 self.dock_previews(&id, x, y);
             }
             DockTarget::ClearRecent => self.grid_clear_recent(),
+            DockTarget::SortGrid => self.grid_sort_alphabetically(),
         }
     }
 

@@ -25,6 +25,29 @@ pub fn sibling_binary(name: &str) -> Option<PathBuf> {
     Some(dir.join(name)).filter(|p| p.exists())
 }
 
+/// Helix's own settings schemas as this checkout has them (`data/`),
+/// compiled into a new scratch directory: for `GSETTINGS_SCHEMA_DIR`, so
+/// that a session knows keys newer than the installed schemas'. `None`
+/// (after a notice) without `glib-compile-schemas`.
+pub fn helix_schemas() -> Option<PathBuf> {
+    let dir = std::env::temp_dir().join(format!("helix-schemas-{}-{}", std::process::id(), unique()));
+    std::fs::create_dir_all(&dir).ok()?;
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    for entry in std::fs::read_dir(&data).ok()?.flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().ends_with(".gschema.xml") {
+            std::fs::copy(entry.path(), dir.join(&name)).ok()?;
+        }
+    }
+    match Command::new("glib-compile-schemas").arg(&dir).status() {
+        Ok(status) if status.success() => Some(dir),
+        _ => {
+            eprintln!("glib-compile-schemas is missing or failed");
+            None
+        }
+    }
+}
+
 /// A running headless session; ends (killing what it started) on drop.
 pub struct HeadlessSession {
     comp: Child,

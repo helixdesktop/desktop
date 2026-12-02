@@ -3784,6 +3784,10 @@ msgstr "回答"
 msgid "Clear Recent Apps"
 msgstr "最近使用したアプリを消去"
 
+#: crates/helix-shell/src/ui/app_grid.rs:360
+msgid "Sort Alphabetically"
+msgstr "アルファベット順に並べ替え"
+
 #: crates/helix-shell/src/ui/app_grid.rs:926
 msgctxt "app grid heading"
 msgid "Recent"

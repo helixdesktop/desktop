@@ -112,14 +112,13 @@ fn recent_row_shows_launched_apps() {
     let apps = share.join("applications");
     std::fs::create_dir_all(&apps).unwrap();
     let marker = share.join("launched");
-    for (file, name, word) in [(ONE, "Recent Test One", "one"), (TWO, "Recent Test Two", "two")] {
+    for (file, name, word) in [(ONE, "Aaa Recent Test One", "one"), (TWO, "Aaa Recent Test Two", "two")] {
         let entry = format!("[Desktop Entry]\nType=Application\nName={name}\nExec=sh -c \"echo {word} >> {}\"\nTerminal=false\n", marker.display());
         std::fs::write(apps.join(file), entry).unwrap();
     }
-    // Both on the first page, before everything else.
-    let settings = format!(
-        "[org/gnome/desktop/interface]\nenable-hot-corners=false\n\n[org/gnome/shell]\napp-picker-layout=[{{'{ONE}': <{{'position': <0>}}>, '{TWO}': <{{'position': <1>}}>}}]\n"
-    );
+    // Both on the first page, before everything else: named to sort
+    // first (the grid is alphabetical).
+    let settings = "[org/gnome/desktop/interface]\nenable-hot-corners=false\n".to_owned();
     let env = vec![
         ("RUST_LOG".to_owned(), "info,helix_shell::ui::app_grid=debug".to_owned()),
         ("XDG_DATA_DIRS".to_owned(), format!("{}:/usr/local/share:/usr/share", share.display())),

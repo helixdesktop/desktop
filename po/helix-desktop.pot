@@ -1939,9 +1939,9 @@ msgstr ""
 #: crates/helix-shell/src/notifications.rs:489
 #: crates/helix-shell/src/portal_dialog.rs:121
 #: crates/helix-shell/src/ui/desktop_icons.rs:29
-#: crates/helix-shell/src/ui/dock.rs:1525
-#: crates/helix-shell/src/ui/dock.rs:1540
-#: crates/helix-shell/src/ui/dock.rs:1568
+#: crates/helix-shell/src/ui/dock.rs:1612
+#: crates/helix-shell/src/ui/dock.rs:1627
+#: crates/helix-shell/src/ui/dock.rs:1655
 msgid "Open"
 msgstr ""
 
@@ -2626,7 +2626,7 @@ msgstr ""
 msgid "All items in the Trash will be permanently deleted."
 msgstr ""
 
-#: crates/helix-shell/src/lib.rs:1614 crates/helix-shell/src/ui/dock.rs:1542
+#: crates/helix-shell/src/lib.rs:1614 crates/helix-shell/src/ui/dock.rs:1629
 msgid "Empty Trash"
 msgstr ""
 
@@ -2954,7 +2954,7 @@ msgid "Annotate"
 msgstr ""
 
 #: crates/helix-shell/src/notifications.rs:375
-#: crates/helix-shell/src/ui/dock.rs:1527
+#: crates/helix-shell/src/ui/dock.rs:1614
 msgid "Eject"
 msgstr ""
 
@@ -3745,12 +3745,16 @@ msgstr ""
 msgid "Your answer"
 msgstr ""
 
-#: crates/helix-shell/src/ui/app_grid.rs:327
-#: crates/helix-shell/src/ui/app_grid.rs:478
+#: crates/helix-shell/src/ui/app_grid.rs:338
+#: crates/helix-shell/src/ui/app_grid.rs:541
 msgid "Clear Recent Apps"
 msgstr ""
 
-#: crates/helix-shell/src/ui/app_grid.rs:926
+#: crates/helix-shell/src/ui/app_grid.rs:360
+msgid "Sort Alphabetically"
+msgstr ""
+
+#: crates/helix-shell/src/ui/app_grid.rs:995
 msgctxt "app grid heading"
 msgid "Recent"
 msgstr ""
@@ -3894,9 +3898,9 @@ msgid "Agents"
 msgstr ""
 
 #: crates/helix-shell/src/ui/atspi.rs:667
-#: crates/helix-shell/src/ui/atspi.rs:895 crates/helix-shell/src/ui/dock.rs:680
-#: crates/helix-shell/src/ui/dock.rs:1861
-#: crates/helix-shell/src/ui/dock.rs:1865
+#: crates/helix-shell/src/ui/atspi.rs:895 crates/helix-shell/src/ui/dock.rs:743
+#: crates/helix-shell/src/ui/dock.rs:1949
+#: crates/helix-shell/src/ui/dock.rs:1953
 #: crates/helix-shell/src/ui/file_chooser.rs:733
 #: crates/helix-shell/src/ui/file_chooser.rs:752
 #: crates/helix-shell/src/ui/file_chooser.rs:981
@@ -3919,7 +3923,7 @@ msgstr ""
 #: crates/helix-shell/src/ui/atspi.rs:832
 #: crates/helix-shell/src/ui/capture.rs:604
 #: crates/helix-shell/src/ui/capture.rs:606
-#: crates/helix-shell/src/ui/dock.rs:1445
+#: crates/helix-shell/src/ui/dock.rs:1532
 #: crates/helix-shell/src/ui/window_menu.rs:122
 msgid "Close"
 msgstr ""
@@ -3982,7 +3986,7 @@ msgstr ""
 msgid "No Notifications"
 msgstr ""
 
-#: crates/helix-shell/src/ui/atspi.rs:896 crates/helix-shell/src/ui/dock.rs:681
+#: crates/helix-shell/src/ui/atspi.rs:896 crates/helix-shell/src/ui/dock.rs:744
 msgid "Show Apps"
 msgstr ""
 
@@ -4320,39 +4324,39 @@ msgstr ""
 msgid "Don't Allow Launching"
 msgstr ""
 
-#: crates/helix-shell/src/ui/dock.rs:1525
+#: crates/helix-shell/src/ui/dock.rs:1612
 msgid "Mount"
 msgstr ""
 
-#: crates/helix-shell/src/ui/dock.rs:1527
+#: crates/helix-shell/src/ui/dock.rs:1614
 msgid "Unmount"
 msgstr ""
 
-#: crates/helix-shell/src/ui/dock.rs:1558
+#: crates/helix-shell/src/ui/dock.rs:1645
 msgid "All Windows"
 msgstr ""
 
-#: crates/helix-shell/src/ui/dock.rs:1568
+#: crates/helix-shell/src/ui/dock.rs:1655
 msgid "New Window"
 msgstr ""
 
-#: crates/helix-shell/src/ui/dock.rs:1583
+#: crates/helix-shell/src/ui/dock.rs:1670
 msgid "Pin to Dash"
 msgstr ""
 
-#: crates/helix-shell/src/ui/dock.rs:1583
+#: crates/helix-shell/src/ui/dock.rs:1670
 msgid "Unpin"
 msgstr ""
 
-#: crates/helix-shell/src/ui/dock.rs:1586
+#: crates/helix-shell/src/ui/dock.rs:1673
 msgid "App Details"
 msgstr ""
 
-#: crates/helix-shell/src/ui/dock.rs:1590
+#: crates/helix-shell/src/ui/dock.rs:1677
 msgid "Quit"
 msgstr ""
 
-#: crates/helix-shell/src/ui/dock.rs:1590
+#: crates/helix-shell/src/ui/dock.rs:1677
 msgid "Quit {n} Window"
 msgid_plural "Quit {n} Windows"
 msgstr[0] ""
