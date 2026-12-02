@@ -143,7 +143,8 @@ impl Builder {
         }
         let mut children = Vec::new();
         if text_input {
-            // The text as one run, with the caret at its end.
+            // The text as one run, with the caret and the selection (by
+            // default the caret at its end).
             let text = node.text.clone().unwrap_or_default();
             out.set_value(text.clone());
             let run = self.ids.next(id, "#text");
@@ -173,8 +174,9 @@ impl Builder {
                 }
             }
             node_run.set_character_lengths(lengths);
-            let caret = TextPosition { node: run, character_index: end };
-            out.set_text_selection(TextSelection { anchor: caret, focus: caret });
+            let (anchor, caret) = node.caret.map_or((end, end), |(a, c)| (a.min(end), c.min(end)));
+            let at = |character_index| TextPosition { node: run, character_index };
+            out.set_text_selection(TextSelection { anchor: at(anchor), focus: at(caret) });
             self.nodes.push((run, node_run));
             children.push(run);
         }
@@ -330,6 +332,12 @@ mod tests {
         assert_eq!(run.character_widths(), Some(&[8.0, 9.5][..]));
         assert_eq!(run.bounds(), Some(accesskit::Rect::new(20.0, 12.0, 37.5, 38.0)));
         assert_eq!(run.text_direction(), Some(TextDirection::LeftToRight));
+        assert_eq!(field.text_selection().map(|s| (s.anchor.character_index, s.focus.character_index)), Some((2, 2)), "the caret at the end");
+        // A caret and a selection: "b" selected backwards, the caret before it.
+        let w3 = window(vec![Node::text_field(Role::TextInput, "Run", "abc", Rect::new(10, 10, 200, 30)).caret(2, 1)]);
+        let built3 = build(&w3);
+        let (_, field) = by_label(&built3, "Run");
+        assert_eq!(field.text_selection().map(|s| (s.anchor.character_index, s.focus.character_index)), Some((2, 1)));
         let (_, check) = by_label(&built, "Remember");
         assert_eq!(check.toggled(), Some(Toggled::True));
         assert!(check.supports_action(Action::Click));

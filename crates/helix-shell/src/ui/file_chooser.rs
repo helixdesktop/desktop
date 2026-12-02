@@ -1062,28 +1062,13 @@ fn hit(h: FilesHit) -> OverlayHit {
 /// its selection and caret.
 fn field_text(canvas: &mut Canvas, text: Option<&Text>, r: Rect, edit: &TextEdit, focused: bool, placeholder: &str) {
     super::text_field(canvas, r, focused);
-    let Some(t) = text else { return };
     let px = size::LABEL;
     let room = (r.w - 20) as f32;
-    let at = |s: &str| t.width(s, px);
-    let caret_x = at(edit.before_caret());
-    let offset = (caret_x - room).max(0.0);
-    let x0 = (r.x + 10) as f32 - offset;
     let base = baseline(text, r.y, r.h, px);
-    let clip = canvas.push_clip(r.x + 6, r.y, r.w - 12, r.h);
     if edit.text.is_empty() && !placeholder.is_empty() {
         label(text, canvas, placeholder, (r.x + 10) as f32, base, px, super::hint_text(), room);
     }
-    if let Some((a, b)) = edit.selection().filter(|_| focused) {
-        let (xa, xb) = (x0 + at(edit.before(a)), x0 + at(edit.before(b)));
-        let hh = (px * 1.5).round() as i32;
-        canvas.round_rect(f64::from(xa), f64::from(r.y + (r.h - hh) / 2), f64::from(xb - xa), f64::from(hh), 2.0, (accent() & 0x00FF_FFFF) | 0x8000_0000);
-    }
-    label(text, canvas, &edit.text, x0, base, px, FG, f32::MAX);
-    if focused {
-        super::caret(canvas, r, (x0 + caret_x) as i32 + 1, px);
-    }
-    canvas.restore_clip(clip);
+    super::text_entry::paint(canvas, text, r, edit, ((r.x + 10) as f32, base, room), px, focused);
 }
 
 /// A small square button with a symbolic icon (dimmed when `off`).
@@ -2544,23 +2529,12 @@ impl Ui {
                     return self.files_accept();
                 }
                 let Some(edit) = (if field { view.field.as_mut().map(|(_, e)| e) } else { Some(&mut view.name) }) else { return };
-                let shift = mods.shift;
                 match event.keysym {
-                    Keysym::BackSpace => edit.backspace(),
-                    Keysym::Delete | Keysym::KP_Delete => edit.delete(),
-                    Keysym::Left | Keysym::KP_Left => edit.step(-1, shift),
-                    Keysym::Right | Keysym::KP_Right => edit.step(1, shift),
-                    Keysym::Home | Keysym::KP_Home => edit.move_to(0, shift),
-                    Keysym::End | Keysym::KP_End => edit.move_to(usize::MAX, shift),
-                    Keysym::a | Keysym::A if mods.ctrl => edit.select_all(),
                     // Down from the name goes to the list.
                     Keysym::Down if !field => view.focus = Focus::List,
-                    _ if !mods.ctrl && !mods.alt => {
-                        if let Some(t) = &printable {
-                            edit.insert(t);
-                        }
+                    _ => {
+                        super::text_entry::edit_key(edit, event.keysym, &mods, printable.as_deref());
                     }
-                    _ => {}
                 }
                 if !field {
                     view.warning.clear();
@@ -3120,6 +3094,33 @@ impl Ui {
             "name" => Some((view.name.text.clone(), false)),
             "field" => view.field.as_ref().map(|(_, e)| (e.text.clone(), false)),
             _ => None,
+        }
+    }
+
+    /// Field `id`'s text, caret and selection.
+    pub(super) fn files_edit(&self, id: &str) -> Option<&TextEdit> {
+        let Some(DialogKind::Files(view)) = self.dialog.as_ref().map(|d| &d.state.kind) else { return None };
+        match id {
+            "name" => Some(&view.name),
+            "field" => view.field.as_ref().map(|(_, e)| e),
+            _ => None,
+        }
+    }
+
+    /// Edit field `id` with `f` (a paste, a cut).
+    pub(super) fn files_edit_with(&mut self, id: &str, f: impl FnOnce(&mut TextEdit)) {
+        let Some(view) = self.files_view() else { return };
+        match id {
+            "name" => {
+                f(&mut view.name);
+                view.warning.clear();
+            }
+            "field" => {
+                if let Some((_, e)) = view.field.as_mut() {
+                    f(e);
+                }
+            }
+            _ => {}
         }
     }
 

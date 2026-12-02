@@ -73,6 +73,9 @@ pub struct Node {
     pub text: Option<String>,
     /// A text field's characters on the surface.
     pub chars: Option<Chars>,
+    /// A text field's selection, in characters: where it started and the
+    /// caret (equal: just the caret). `None`: the caret at the end.
+    pub caret: Option<(usize, usize)>,
     pub bounds: Option<Rect>,
     pub toggled: Option<bool>,
     pub selected: Option<bool>,
@@ -123,6 +126,13 @@ impl Node {
     /// character (the secret itself never leaves the field).
     pub fn mask(secret: &str) -> String {
         "•".repeat(secret.chars().count())
+    }
+
+    /// A text field's caret at character `caret`, with characters from
+    /// `anchor` to it selected (`anchor` equal to `caret`: none).
+    pub fn caret(mut self, anchor: usize, caret: usize) -> Self {
+        self.caret = Some((anchor, caret));
+        self
     }
 
     /// Where the field's characters are painted.

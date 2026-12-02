@@ -90,6 +90,7 @@ pub mod shortcuts_inhibit;
 pub mod state;
 pub mod status;
 pub mod text;
+pub mod text_edit;
 pub mod thumbs;
 pub mod ui;
 pub mod tray;

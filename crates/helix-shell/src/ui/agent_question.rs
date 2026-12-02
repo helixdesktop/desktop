@@ -26,9 +26,10 @@ use smithay_client_toolkit::shell::wlr_layer::KeyboardInteractivity;
 use smithay_client_toolkit::shell::WaylandSurface;
 
 use super::agent_prompt::{armed, NAMESPACE};
-use super::{baseline, caret, label, physical, size, text_field, theme, Canvas, DialogKind, DialogState, Overlay, OverlayHit, Rect, Ui, DIM_FG, FG, PRIVACY_PILL, SCRIM};
+use super::{baseline, label, physical, size, text_field, theme, Canvas, DialogKind, DialogState, Overlay, OverlayHit, Rect, Ui, DIM_FG, FG, PRIVACY_PILL, SCRIM};
 use crate::a11y::{Node, Role};
 use crate::agent::talk::{clean, Dialog, QuestionRequest, Reply, ANSWER_MAX};
+use crate::text_edit::TextEdit;
 use helix_i18n::{tr, trf};
 
 /// What the keyboard can be on.
@@ -55,14 +56,14 @@ pub(super) struct AgentQuestionView {
     /// Index into [`AgentQuestionView::stops`].
     focus: usize,
     /// The typed answer.
-    entry: String,
+    entry: TextEdit,
 }
 
 impl AgentQuestionView {
     pub(super) fn new(request: QuestionRequest) -> Self {
         let entry = match &request.dialog {
-            Dialog::Ask { choices, default, .. } if choices.is_empty() => default.clone(),
-            _ => String::new(),
+            Dialog::Ask { choices, default, .. } if choices.is_empty() => TextEdit::new(default),
+            _ => TextEdit::default(),
         };
         // The text field, the default choice, or No.
         let focus = match &request.dialog {
@@ -100,20 +101,16 @@ impl AgentQuestionView {
             Stop::Field => None,
             Stop::Choice(i) => Some(Reply::Choice(i)),
             Stop::Cancel => Some(Reply::Cancelled),
-            Stop::Answer => Some(Reply::Text(self.entry.clone())),
+            Stop::Answer => Some(Reply::Text(self.entry.text.clone())),
             Stop::No => Some(Reply::Yes(false)),
             Stop::Yes => Some(Reply::Yes(true)),
         }
     }
 
     /// Type `text` into the answer (plain, at most [`ANSWER_MAX`]).
+    #[cfg(test)]
     fn type_text(&mut self, text: &str) {
-        for c in text.chars().filter(|c| !c.is_control()) {
-            if self.entry.chars().count() >= ANSWER_MAX {
-                break;
-            }
-            self.entry.push(c);
-        }
+        self.entry.insert_max(text, ANSWER_MAX);
     }
 }
 
@@ -132,12 +129,12 @@ pub(super) enum Key {
     Focus(usize),
     Press(usize),
     Cancel,
-    Type(String),
-    Erase,
+    /// A key for the answer's field (`ui/text_entry.rs`).
+    Edit,
 }
 
 /// What `keysym` (typing `utf8`) does with stop `focus` of `stops`.
-pub(super) fn key_action(keysym: Keysym, utf8: Option<&str>, focus: usize, stops: &[Stop]) -> Option<Key> {
+pub(super) fn key_action(keysym: Keysym, focus: usize, stops: &[Stop]) -> Option<Key> {
     let n = stops.len();
     let on = stops.get(focus).copied();
     let typing = on == Some(Stop::Field);
@@ -148,11 +145,10 @@ pub(super) fn key_action(keysym: Keysym, utf8: Option<&str>, focus: usize, stops
         Keysym::Return | Keysym::KP_Enter => Some(Key::Press(if typing { answer_at.unwrap_or(focus) } else { focus })),
         Keysym::Tab => Some(Key::Focus((focus + 1) % n)),
         Keysym::ISO_Left_Tab => Some(Key::Focus((focus + n - 1) % n)),
-        Keysym::BackSpace if typing => Some(Key::Erase),
         Keysym::Down | Keysym::Right if !typing => Some(Key::Focus((focus + 1).min(n - 1))),
         Keysym::Up | Keysym::Left if !typing => Some(Key::Focus(focus.saturating_sub(1))),
         Keysym::space if !typing => Some(Key::Press(focus)),
-        _ if typing => utf8.filter(|t| !t.is_empty() && !t.chars().all(char::is_control)).map(|t| Key::Type(t.to_owned())),
+        _ if typing => Some(Key::Edit),
         _ => None,
     }
 }
@@ -274,20 +270,14 @@ pub(super) fn paint(
         let r = Rect { x: bx + pad, y, w: bw - 2 * pad, h: grow(34) };
         let on = focused == Some(Stop::Field);
         text_field(canvas, r, on);
-        // The end of the text when it does not fit, and a caret.
+        // Scrolled to keep the caret in view.
         let room = (r.w - 24) as f32;
-        let mut shown = view.entry.as_str();
-        while text.is_some_and(|t| t.width(shown, size::LABEL) > room) && !shown.is_empty() {
-            let next = shown.char_indices().nth(1).map_or(shown.len(), |(i, _)| i);
-            shown = &shown[next..];
-        }
-        label(text, canvas, shown, (r.x + 10) as f32, baseline(text, r.y, r.h, size::LABEL), size::LABEL, FG, room);
-        if on {
-            caret(canvas, r, r.x + 10 + text.map_or(0.0, |t| t.width(shown, size::LABEL)) as i32 + 1, size::LABEL);
-        }
+        let x = (r.x + 10) as f32;
+        super::text_entry::paint(canvas, text, r, &view.entry, (x, baseline(text, r.y, r.h, size::LABEL), room), size::LABEL, on);
         let hit = OverlayHit::AgentButton(index_of(Stop::Field));
         hits.push((r, hit));
-        node = node.child(Node::text_field(Role::TextInput, tr("Your answer"), &view.entry, r.into()).id("answer").focused(on));
+        let field = Node::text_field(Role::TextInput, tr("Your answer"), &view.entry.text, r.into()).id("answer").focused(on);
+        node = node.child(super::text_entry::a11y(field, text, &view.entry, size::LABEL, (x, room), (r.y, r.h)));
         y += grow(34) + grow(16);
     } else if choices > 0 {
         for (i, stop) in stops.iter().enumerate().filter(|(_, s)| matches!(s, Stop::Choice(_))) {
@@ -396,9 +386,10 @@ impl Ui {
     }
 
     pub(super) fn agent_question_key(&mut self, event: &KeyEvent) {
+        let mods = self.mods;
         let Some(dialog) = self.dialog.as_mut() else { return };
         let DialogKind::AgentQuestion(view) = &mut dialog.state.kind else { return };
-        match key_action(event.keysym, event.utf8.as_deref(), view.focus, &view.stops()) {
+        match key_action(event.keysym, view.focus, &view.stops()) {
             Some(Key::Focus(i)) => {
                 view.focus = i;
                 self.draw_dialog();
@@ -409,15 +400,8 @@ impl Ui {
                 self.dialog = None;
                 self.agent_prompt_next();
             }
-            Some(Key::Type(t)) => {
-                view.type_text(&t);
-                self.draw_dialog();
-            }
-            Some(Key::Erase) => {
-                view.entry.pop();
-                self.draw_dialog();
-            }
-            None => {}
+            Some(Key::Edit) if super::text_entry::edit_key_max(&mut view.entry, event.keysym, &mods, event.utf8.as_deref(), ANSWER_MAX) => self.draw_dialog(),
+            Some(Key::Edit) | None => {}
         }
     }
 
@@ -463,7 +447,7 @@ mod tests {
     fn stops_and_focus() {
         let (v, _) = view(ask(&[], "main"));
         assert_eq!(v.stops(), [Stop::Field, Stop::Cancel, Stop::Answer]);
-        assert_eq!((v.focus, v.entry.as_str()), (0, "main"), "the field, with the default filled in");
+        assert_eq!((v.focus, v.entry.text.as_str()), (0, "main"), "the field, with the default filled in");
         let (v, _) = view(ask(&["main", "dev", "test"], "dev"));
         assert_eq!(v.stops(), [Stop::Choice(0), Stop::Choice(1), Stop::Choice(2), Stop::Cancel]);
         assert_eq!(v.focus, 1, "the default choice");
@@ -477,7 +461,7 @@ mod tests {
     fn answers() {
         let (mut v, mut rx) = view(ask(&[], ""));
         v.type_text("feature/x\u{7}");
-        assert_eq!(v.entry, "feature/x", "control characters are not typed");
+        assert_eq!(v.entry.text, "feature/x", "control characters are not typed");
         v.answer(v.reply_of(Stop::Answer).unwrap());
         v.answer(Reply::Cancelled);
         assert_eq!(rx.try_recv(), Ok(Reply::Text("feature/x".into())), "the first answer counts");
@@ -486,24 +470,25 @@ mod tests {
         assert_eq!(rx.try_recv(), Ok(Reply::Cancelled), "gone unanswered: cancelled");
         let (mut v, _) = view(ask(&[], ""));
         v.type_text(&"x".repeat(ANSWER_MAX + 10));
-        assert_eq!(v.entry.chars().count(), ANSWER_MAX);
+        assert_eq!(v.entry.len(), ANSWER_MAX);
     }
 
     #[test]
     fn keys() {
         let typed = [Stop::Field, Stop::Cancel, Stop::Answer];
-        assert_eq!(key_action(Keysym::Return, None, 0, &typed), Some(Key::Press(2)), "Enter in the field answers");
-        assert_eq!(key_action(Keysym::Return, None, 1, &typed), Some(Key::Press(1)));
-        assert_eq!(key_action(Keysym::space, Some(" "), 0, &typed), Some(Key::Type(" ".into())));
-        assert_eq!(key_action(Keysym::a, Some("a"), 0, &typed), Some(Key::Type("a".into())));
-        assert_eq!(key_action(Keysym::BackSpace, None, 0, &typed), Some(Key::Erase));
-        assert_eq!(key_action(Keysym::Escape, None, 0, &typed), Some(Key::Cancel));
-        assert_eq!(key_action(Keysym::Tab, None, 2, &typed), Some(Key::Focus(0)));
+        assert_eq!(key_action(Keysym::Return, 0, &typed), Some(Key::Press(2)), "Enter in the field answers");
+        assert_eq!(key_action(Keysym::Return, 1, &typed), Some(Key::Press(1)));
+        // The field's own keys: typing, the caret, deleting.
+        for k in [Keysym::space, Keysym::a, Keysym::BackSpace, Keysym::Left, Keysym::Home, Keysym::Delete] {
+            assert_eq!(key_action(k, 0, &typed), Some(Key::Edit), "{k:?}");
+        }
+        assert_eq!(key_action(Keysym::Escape, 0, &typed), Some(Key::Cancel));
+        assert_eq!(key_action(Keysym::Tab, 2, &typed), Some(Key::Focus(0)));
         let choices = [Stop::Choice(0), Stop::Choice(1), Stop::Cancel];
-        assert_eq!(key_action(Keysym::Down, None, 0, &choices), Some(Key::Focus(1)));
-        assert_eq!(key_action(Keysym::Up, None, 0, &choices), Some(Key::Focus(0)));
-        assert_eq!(key_action(Keysym::space, Some(" "), 1, &choices), Some(Key::Press(1)));
-        assert_eq!(key_action(Keysym::a, Some("a"), 1, &choices), None);
+        assert_eq!(key_action(Keysym::Down, 0, &choices), Some(Key::Focus(1)));
+        assert_eq!(key_action(Keysym::Up, 0, &choices), Some(Key::Focus(0)));
+        assert_eq!(key_action(Keysym::space, 1, &choices), Some(Key::Press(1)));
+        assert_eq!(key_action(Keysym::a, 1, &choices), None);
     }
 
     #[test]

@@ -87,6 +87,32 @@ pub fn visual(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// Where each character of a line of `text` (in logical order) lands in
+/// its [`visual`] order (a character index), and whether it reads right
+/// to left: for placing a caret or a selection in the drawn line.
+pub fn visual_places(text: &str) -> Vec<(usize, bool)> {
+    if !has_rtl(text) {
+        return (0..text.chars().count()).map(|i| (i, false)).collect();
+    }
+    let level = if line_is_rtl(text) { Level::rtl() } else { Level::ltr() };
+    let info = ParagraphBidiInfo::new(text, Some(level));
+    let (levels, runs) = info.visual_runs(0..text.len());
+    // Each byte offset's character index.
+    let index: std::collections::HashMap<usize, usize> = text.char_indices().enumerate().map(|(i, (b, _))| (b, i)).collect();
+    let mut out = vec![(0, false); index.len()];
+    let mut at = 0;
+    for run in runs {
+        let rtl = levels[run.start].is_rtl();
+        let chars: Vec<usize> = text[run.clone()].char_indices().map(|(b, _)| index[&(run.start + b)]).collect();
+        let n = chars.len();
+        for (k, i) in chars.into_iter().enumerate() {
+            out[i] = (if rtl { at + n - 1 - k } else { at + k }, rtl);
+        }
+        at += n;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,5 +129,20 @@ mod tests {
         // A Latin word in a right-to-left line stays readable.
         assert_eq!(visual("אב Helix גד"), "דג Helix בא");
         assert!(line_is_rtl("אב Helix") && !line_is_rtl("Helix אב"));
+    }
+
+    #[test]
+    fn places() {
+        assert_eq!(visual_places("ab"), [(0, false), (1, false)]);
+        assert_eq!(visual_places("אבג"), [(2, true), (1, true), (0, true)]);
+        // "אב Helix" is drawn "Helix בא": the Latin word first.
+        let p = visual_places("אב Helix");
+        assert_eq!(p[0], (7, true));
+        assert_eq!(p[1], (6, true));
+        assert_eq!(p[3], (0, false), "H");
+        // Each visual place is taken once.
+        let mut seen: Vec<usize> = visual_places("אב 12 Helix גד").iter().map(|(v, _)| *v).collect();
+        seen.sort_unstable();
+        assert_eq!(seen, (0..14).collect::<Vec<_>>());
     }
 }
