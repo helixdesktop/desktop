@@ -3,7 +3,8 @@
 //! private bus) and a Wayland client window (this test).
 //!
 //! - The client copies; the launcher's search field pastes it (Ctrl+V).
-//! - The launcher copies (Ctrl+C); the client pastes what it copied.
+//! - The launcher cuts its selection (Ctrl+X) and copies all its text
+//!   (Ctrl+A, Ctrl+C); the client pastes what it copied.
 //! - The client owns the primary selection; a middle click on the
 //!   launcher pastes it.
 //!
@@ -295,9 +296,10 @@ fn launcher_and_client_share_the_clipboard() {
     primary.set_selection(Some(&primary_source), serial);
     app.pump_for(200);
 
-    // Ctrl+V in the launcher's search, then a letter; Ctrl+C copies the
-    // field; Escape closes the launcher. The client's copy is replaced
-    // by the shell's, which the client reads back.
+    // Ctrl+V in the launcher's search, then a letter; Home, Ctrl+Shift+
+    // Right selects the first word and Ctrl+X cuts it; Escape closes the
+    // launcher. The client's copy is replaced by the shell's, which the
+    // client reads back.
     let open_launcher = |session: &HeadlessSession| {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(async {
@@ -310,18 +312,21 @@ fn launcher_and_client_share_the_clipboard() {
     session.input("tap 29 47");
     app.pump_for(500);
     session.input("type x");
-    session.input("tap 29 46");
+    session.input("tap 102");
+    session.input("tap 29 42 106");
+    session.input("tap 29 45");
     app.until("the shell took the clipboard", |c| c.cancelled.contains(&"clipboard"));
     session.input("tap 1");
     app.until("the window has the keyboard again", |c| c.focused);
     app.until("the shell's selection offered", |c| c.selection.as_ref().is_some_and(|(_, t)| t.iter().any(|t| t == TEXT)));
-    assert_eq!(app.paste(), "from the clientx", "the launcher pasted the client's text, then copied its field");
+    assert_eq!(app.paste(), "from", "the launcher pasted the client's text, then cut its first word");
 
     // Middle click on the launcher: the primary selection goes in.
     open_launcher(&session);
     app.until("the launcher takes the keyboard", |c| !c.focused);
     session.input(&format!("click {} {} 274", SIZE.0 / 2, SIZE.1 / 3));
     app.pump_for(500);
+    session.input("tap 29 30");
     session.input("tap 29 46");
     session.input("tap 1");
     app.until("the window has the keyboard again", |c| c.focused);

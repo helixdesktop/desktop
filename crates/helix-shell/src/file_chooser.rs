@@ -430,117 +430,7 @@ pub fn modified_text(t: i64, now: i64, twelve_hour: bool, with_time: bool) -> St
 
 // ----- The name field ---------------------------------------------------
 
-/// A one-line text field's text, caret and selection (characters, not
-/// bytes).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct TextEdit {
-    pub text: String,
-    /// The caret, in characters.
-    pub caret: usize,
-    /// Where the selection started (the caret is its other end); `None`
-    /// or equal to the caret: nothing selected.
-    pub anchor: Option<usize>,
-}
-
-impl TextEdit {
-    pub fn new(text: &str) -> Self {
-        Self { text: text.to_owned(), caret: text.chars().count(), anchor: None }
-    }
-
-    /// With characters `from..to` selected (the caret at `to`).
-    pub fn selecting(text: &str, from: usize, to: usize) -> Self {
-        Self { text: text.to_owned(), caret: to, anchor: Some(from) }
-    }
-
-    fn len(&self) -> usize {
-        self.text.chars().count()
-    }
-
-    fn byte(&self, chars: usize) -> usize {
-        self.text.char_indices().nth(chars).map_or(self.text.len(), |(i, _)| i)
-    }
-
-    /// The selected characters' range, if any.
-    pub fn selection(&self) -> Option<(usize, usize)> {
-        let a = self.anchor?;
-        (a != self.caret).then(|| (a.min(self.caret), a.max(self.caret)))
-    }
-
-    fn delete_selection(&mut self) -> bool {
-        let Some((a, b)) = self.selection() else { return false };
-        let (ba, bb) = (self.byte(a), self.byte(b));
-        self.text.replace_range(ba..bb, "");
-        self.caret = a;
-        self.anchor = None;
-        true
-    }
-
-    /// Type `s` (replacing the selection).
-    pub fn insert(&mut self, s: &str) {
-        let s: String = s.chars().filter(|c| !c.is_control()).collect();
-        if s.is_empty() {
-            return;
-        }
-        self.delete_selection();
-        let at = self.byte(self.caret);
-        self.text.insert_str(at, &s);
-        self.caret += s.chars().count();
-    }
-
-    pub fn backspace(&mut self) {
-        if !self.delete_selection() && self.caret > 0 {
-            let (a, b) = (self.byte(self.caret - 1), self.byte(self.caret));
-            self.text.replace_range(a..b, "");
-            self.caret -= 1;
-        }
-    }
-
-    pub fn delete(&mut self) {
-        if !self.delete_selection() && self.caret < self.len() {
-            let (a, b) = (self.byte(self.caret), self.byte(self.caret + 1));
-            self.text.replace_range(a..b, "");
-        }
-    }
-
-    /// Move the caret to `to` (with `extend`: growing the selection).
-    pub fn move_to(&mut self, to: usize, extend: bool) {
-        let to = to.min(self.len());
-        if extend {
-            self.anchor.get_or_insert(self.caret);
-        } else {
-            self.anchor = None;
-        }
-        self.caret = to;
-    }
-
-    /// Left (`-1`) or right (`1`); without `extend` a selection collapses
-    /// to its end on that side.
-    pub fn step(&mut self, by: isize, extend: bool) {
-        if !extend {
-            if let Some((a, b)) = self.selection() {
-                self.move_to(if by < 0 { a } else { b }, false);
-                return;
-            }
-        }
-        let to = self.caret.saturating_add_signed(by);
-        self.move_to(to, extend);
-    }
-
-    pub fn select_all(&mut self) {
-        self.anchor = Some(0);
-        self.caret = self.len();
-    }
-
-    /// The text before the caret (for placing it).
-    pub fn before_caret(&self) -> &str {
-        &self.text[..self.byte(self.caret)]
-    }
-
-    /// The text before character `at`.
-    pub fn before(&self, at: usize) -> &str {
-        &self.text[..self.byte(at)]
-    }
-}
+pub use crate::text_edit::TextEdit;
 
 #[cfg(test)]
 mod tests {
@@ -628,28 +518,11 @@ mod tests {
         assert_eq!(base_name_end("archive.tar.gz"), 11);
         assert_eq!(base_name_end(".bashrc"), 7);
         assert_eq!(base_name_end("README"), 6);
-        // The base name selected: typing replaces it, the extension stays.
+        // The base name selected: typing replaces it, the extension stays
+        // (the editing itself: `text_edit`).
         let mut e = TextEdit::selecting("Untitled document.odt", 0, base_name_end("Untitled document.odt"));
-        e.insert("Q");
-        e.insert("3 report");
-        assert_eq!((e.text.as_str(), e.caret), ("Q3 report.odt", 9));
-        e.backspace();
-        e.step(1, false);
-        e.delete();
-        assert_eq!(e.text, "Q3 repor.dt");
-        e.move_to(0, false);
-        e.step(2, true);
-        assert_eq!(e.selection(), Some((0, 2)));
-        e.step(-1, false);
-        assert_eq!((e.caret, e.selection()), (0, None), "collapses to the start");
-        e.select_all();
-        e.backspace();
-        assert_eq!(e.text, "");
-        let mut u = TextEdit::new("日本語.txt");
-        u.step(-4, false);
-        u.backspace();
-        assert_eq!(u.text, "日本.txt");
-        assert_eq!(u.before_caret(), "日本");
+        e.insert("Q3 report");
+        assert_eq!(e.text, "Q3 report.odt");
     }
 
     #[test]

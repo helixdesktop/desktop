@@ -8,6 +8,7 @@ use tokio::sync::oneshot;
 
 use super::{baseline, caret, label, text_field, physical, size, theme, wipe, Canvas, DialogKind, DialogState, Overlay, OverlayHit, Rect, Ui, DIM_FG, FG, SCRIM, ERROR_TEXT};
 use crate::auth::SecretText;
+use crate::text_edit::TextEdit;
 use crate::prompt::{Answer, Prompt, Request};
 use helix_i18n::tr;
 
@@ -22,8 +23,8 @@ pub(super) struct PromptView {
     reply: Option<oneshot::Sender<Answer>>,
     /// The password and confirmation fields' text.
     fields: [SecretText; 2],
-    /// The plain text field's text.
-    entry: String,
+    /// The plain text field's text, caret and selection.
+    pub(super) entry: TextEdit,
     /// 0, 1: a password field; 2: the check box; 3: the text field.
     focus: usize,
     choice: bool,
@@ -63,7 +64,7 @@ const SHOW_W: i32 = 56;
 impl PromptView {
     fn new(request: Request) -> Self {
         let choice = request.prompt.choice.as_ref().is_some_and(|c| c.1);
-        let entry = request.prompt.entry.as_ref().map(|(_, t)| t.clone()).unwrap_or_default();
+        let entry = TextEdit::new(request.prompt.entry.as_ref().map_or("", |(_, t)| t.as_str()));
         let focus = match (&request.prompt.entry, &request.prompt.password) {
             (Some(_), Some(_)) if !entry.is_empty() => 0,
             (Some(_), _) => 3,
@@ -176,7 +177,7 @@ impl Ui {
         }
         let password = view.prompt.password.is_some().then(|| view.fields[0].take());
         let confirm = view.prompt.confirm.is_some().then(|| view.fields[1].take());
-        let entry = view.prompt.entry.is_some().then(|| view.entry.clone());
+        let entry = view.prompt.entry.is_some().then(|| view.entry.text.clone());
         let picked = view.picked.iter().enumerate().filter(|(_, p)| **p).map(|(i, _)| i).collect();
         let answer = Answer::Continue { entry, password, confirm, choice: view.choice, checks: view.checks.clone(), selected: view.selected, picked };
         if let Some(reply) = view.reply.take() {
@@ -270,30 +271,37 @@ impl Ui {
             }
         }
         let titles: Vec<String> = self.ext.commands.iter().map(|c| c.title.clone()).collect();
+        let mods = self.mods;
         let Some(view) = self.prompt_view() else { return };
         if view.busy {
             return;
         }
+        // The text field's own keys (not Tab, Up and Down: completion,
+        // the history and the focus).
+        if view.focus == 3 && !matches!(event.keysym, Keysym::Tab | Keysym::ISO_Left_Tab | Keysym::Up | Keysym::Down) && super::text_entry::edit_key(&mut view.entry, event.keysym, &mods, event.utf8.as_deref()) {
+            return self.draw_dialog();
+        }
         match event.keysym {
             Keysym::Tab if view.focus == 3 && view.prompt.complete_commands => {
                 // Extension commands' titles first, then programs.
-                match crate::run_dialog::complete_title(&view.entry, &titles) {
-                    Some(done) => view.entry = done,
+                let done = match crate::run_dialog::complete_title(&view.entry.text, &titles) {
+                    Some(done) => done,
                     None => {
                         let commands = view.commands.get_or_insert_with(crate::run_dialog::path_commands);
-                        view.entry = crate::run_dialog::complete(&view.entry, commands);
+                        crate::run_dialog::complete(&view.entry.text, commands)
                     }
-                }
+                };
+                view.entry.set(&done);
             }
             Keysym::Up if view.focus == 3 && !view.prompt.history.is_empty() => {
                 let at = view.history_at.map_or(view.prompt.history.len() - 1, |i| i.saturating_sub(1));
                 view.history_at = Some(at);
-                view.entry = view.prompt.history[at].clone();
+                view.entry.set(&view.prompt.history[at].clone());
             }
             Keysym::Down if view.focus == 3 && !view.prompt.history.is_empty() => match view.history_at {
                 Some(i) if i + 1 < view.prompt.history.len() => {
                     view.history_at = Some(i + 1);
-                    view.entry = view.prompt.history[i + 1].clone();
+                    view.entry.set(&view.prompt.history[i + 1].clone());
                 }
                 Some(_) => {
                     view.history_at = None;
@@ -327,17 +335,9 @@ impl Ui {
             Keysym::BackSpace if view.focus < 2 => {
                 view.fields[view.focus].pop();
             }
-            Keysym::BackSpace if view.focus == 3 => {
-                view.entry.pop();
-            }
-            _ if view.focus < 2 || view.focus == 3 => {
+            _ if view.focus < 2 => {
                 if let Some(text) = &event.utf8 {
-                    let typed = text.chars().filter(|c| !c.is_control());
-                    if view.focus == 3 {
-                        view.entry.extend(typed);
-                    } else {
-                        typed.for_each(|c| view.fields[view.focus].push(c));
-                    }
+                    text.chars().filter(|c| !c.is_control()).for_each(|c| view.fields[view.focus].push(c));
                 }
             }
             _ => {}
@@ -361,7 +361,7 @@ impl Ui {
     pub(super) fn prompt_field_text(&self, id: &str) -> Option<(String, bool)> {
         let Some(DialogKind::Prompt(view)) = self.dialog.as_ref().map(|d| &d.state.kind) else { return None };
         if id == "entry" && view.prompt.entry.is_some() {
-            return Some((view.entry.clone(), false));
+            return Some((view.entry.text.clone(), false));
         }
         let i = id.strip_prefix("password:").and_then(|i| i.parse::<usize>().ok()).filter(|i| *i < 2)?;
         Some((view.fields[i].as_str().to_owned(), true))
@@ -374,7 +374,7 @@ impl Ui {
             return;
         }
         if id == "entry" && view.prompt.entry.is_some() {
-            view.entry = super::atspi::edited(&view.entry, false, value, range);
+            view.entry.set(&super::atspi::edited(&view.entry.text, false, value, range));
             view.focus = 3;
         } else if let Some(i) = id.strip_prefix("password:").and_then(|i| i.parse::<usize>().ok()).filter(|i| *i < 2) {
             let mut new = super::atspi::edited(view.fields[i].as_str(), !view.shown[i], value, range);
@@ -517,17 +517,9 @@ pub(super) fn paint_prompt_view(canvas: &mut Canvas, (text, bold): (Option<&crat
         let r = Rect { x: bx + 24, y: y + grow(22), w: bw - 48, h: grow(34) };
         let focused = view.focus == 3 && !view.busy;
         text_field(canvas, r, focused);
-        // The end of the text when it does not fit, and a caret.
+        // Scrolled to keep the caret in view.
         let room = (r.w - 24) as f32;
-        let mut shown = view.entry.as_str();
-        while text.is_some_and(|t| t.width(shown, size::LABEL) > room) && !shown.is_empty() {
-            let next = shown.char_indices().nth(1).map_or(shown.len(), |(i, _)| i);
-            shown = &shown[next..];
-        }
-        label(text, canvas, shown, (r.x + 10) as f32, baseline(text, r.y, r.h, size::LABEL), size::LABEL, FG, room);
-        if focused {
-            caret(canvas, r, r.x + 10 + text.map_or(0.0, |t| t.width(shown, size::LABEL)) as i32 + 1, size::LABEL);
-        }
+        super::text_entry::paint(canvas, text, r, &view.entry, ((r.x + 10) as f32, baseline(text, r.y, r.h, size::LABEL), room), size::LABEL, focused);
         hits.push((r, OverlayHit::Field(3)));
         y += grow(62);
     }
@@ -665,20 +657,11 @@ fn a11y(view: &PromptView, hits: &[(Rect, OverlayHit)], status: &str, (cancel, c
         out = out.child(Node::new(Role::ListBox, "").children(rows));
     }
     if let Some((name, _)) = &p.entry {
-        // Painted from r.x + 10, its start scrolled out when it is long.
+        // Painted from r.x + 10, scrolled to keep the caret in view.
         let r = at(OverlayHit::Field(3));
         let room = (r.w - 24) as f32;
-        let advances = text.map(|t| t.advances(&view.entry, size::LABEL)).unwrap_or_default();
-        let total: f32 = advances.iter().sum();
-        let mut hidden = 0.0;
-        for a in &advances {
-            if total - hidden <= room {
-                break;
-            }
-            hidden += a;
-        }
-        let chars = crate::a11y::Chars { x: (r.x + 10) as f32 - hidden, y: r.y, h: r.h, advances };
-        out = out.child(Node::text_field(Role::TextInput, name, &view.entry, r).id("entry").chars(chars).focused(typing(3)));
+        let node = Node::text_field(Role::TextInput, name, &view.entry.text, r).id("entry").focused(typing(3));
+        out = out.child(super::text_entry::a11y(node, text, &view.entry, size::LABEL, ((r.x + 10) as f32, room), (r.y, r.h)));
     }
     for (index, field) in [&p.password, &p.confirm].into_iter().enumerate() {
         let Some(name) = field else { continue };

@@ -5,11 +5,12 @@
 //! fields, and the lock screen's password. The shell takes part in the
 //! Wayland clipboard through its seat's data device.
 //!
-//! The fields have no selection and type at their end, so Ctrl+C copies
-//! a field's whole text, Ctrl+X cuts it all, Ctrl+V adds the clipboard's
-//! text at the end. Assistive technologies copy, cut and paste a range
-//! (`EditableText`). Password fields take a paste but are never copied or
-//! cut.
+//! Fields with a caret (`ui/text_entry.rs`: the launcher's search, the
+//! run dialog's and prompts' text fields, the file chooser's) copy and
+//! cut their selection, and paste over it at the caret. Password fields
+//! have no selection and type at their end: Ctrl+V adds the clipboard's
+//! text at the end, and they are never copied or cut. Assistive
+//! technologies copy, cut and paste a range (`EditableText`).
 
 use std::io::{Read, Write};
 
@@ -174,7 +175,7 @@ impl Ui {
             return (on_lock && id == "password").then(|| (self.lock.password.as_str().to_owned(), true));
         }
         if let Some(view) = self.launcher.as_ref().filter(|v| v.layer.wl_surface() == surface) {
-            return (id == "search").then(|| (view.model.query.clone(), false));
+            return (id == "search").then(|| (view.model.query.text.clone(), false));
         }
         if self.dialog.as_ref().is_some_and(|d| d.layer.wl_surface() == surface) {
             return self.prompt_field_text(id).or_else(|| self.files_field_text(id));
@@ -182,12 +183,69 @@ impl Ui {
         None
     }
 
+    /// Field `id` of `surface`'s text, caret and selection, if it has a
+    /// caret.
+    fn field_edit(&self, surface: &wl_surface::WlSurface, id: &str) -> Option<&crate::text_edit::TextEdit> {
+        if self.lock.session.is_some() {
+            return None;
+        }
+        if let Some(view) = self.launcher.as_ref().filter(|v| v.layer.wl_surface() == surface) {
+            return (id == "search").then_some(&view.model.query);
+        }
+        let dialog = self.dialog.as_ref().filter(|d| d.layer.wl_surface() == surface)?;
+        match &dialog.state.kind {
+            DialogKind::Prompt(view) if id == "entry" => Some(&view.entry),
+            DialogKind::Files(_) => self.files_edit(id),
+            _ => None,
+        }
+    }
+
+    /// Edit field `id` of `surface` with `f` and show it, if it has a
+    /// caret; false if it has none.
+    fn edit_field(&mut self, surface: &wl_surface::WlSurface, id: &str, f: impl FnOnce(&mut crate::text_edit::TextEdit)) -> bool {
+        if self.field_edit(surface, id).is_none() {
+            return false;
+        }
+        if let Some(view) = self.launcher.as_mut().filter(|v| v.layer.wl_surface() == surface) {
+            view.model.edit(f);
+            self.search_changed();
+            self.draw_launcher();
+            return true;
+        }
+        if matches!(self.dialog.as_ref().map(|d| &d.state.kind), Some(DialogKind::Files(_))) {
+            self.files_edit_with(id, f);
+        } else if let Some(DialogKind::Prompt(view)) = self.dialog.as_mut().map(|d| &mut d.state.kind) {
+            f(&mut view.entry);
+        } else {
+            return false;
+        }
+        self.draw_dialog();
+        true
+    }
+
     /// A key typed into a text field: true when it was a clipboard key
     /// (and was handled).
     pub(super) fn field_clipboard_key(&mut self, event: &KeyEvent) -> bool {
         let Some(op) = Op::of_key(event.keysym, self.mods.ctrl, self.mods.shift, self.mods.alt) else { return false };
         let Some((surface, id)) = self.focused_text_field() else { return false };
-        // No selection: the whole text, and pastes go at the end.
+        // A field with a caret: its selection (nothing selected, nothing
+        // copied), and pastes go over it.
+        if let Some(edit) = self.field_edit(&surface, &id) {
+            let part = edit.selected_text().to_owned();
+            match op {
+                Op::Paste => self.clipboard_paste(surface, id, usize::MAX),
+                _ if part.is_empty() => {}
+                Op::Copy => self.clipboard_copy(part),
+                Op::Cut => {
+                    self.clipboard_copy(part);
+                    self.edit_field(&surface, &id, |e| {
+                        e.delete_selection();
+                    });
+                }
+            }
+            return true;
+        }
+        // Otherwise the whole text, and pastes go at the end.
         let range = match op {
             Op::Paste => None,
             Op::Copy | Op::Cut => Some((0, usize::MAX)),
@@ -230,7 +288,8 @@ impl Ui {
     }
 
     /// Paste the clipboard's text into field `id` of `surface` at
-    /// character `at`.
+    /// character `at` (`usize::MAX` in a field with a caret: over its
+    /// selection).
     fn clipboard_paste(&mut self, surface: wl_surface::WlSurface, id: String, at: usize) {
         // The shell's own copy: no need to go through a pipe.
         if let Some((_, text)) = self.clipboard.source.as_ref() {
@@ -292,6 +351,15 @@ impl Ui {
     fn insert_pasted(&mut self, surface: &wl_surface::WlSurface, id: &str, at: usize, pasted: &str) {
         let pasted = one_line(pasted);
         if pasted.is_empty() {
+            return;
+        }
+        // A field with a caret: the caret ends after the paste.
+        if self.edit_field(surface, id, |e| {
+            if at != usize::MAX {
+                e.move_to(at, false);
+            }
+            e.insert(&pasted);
+        }) {
             return;
         }
         let Some((mut text, password)) = self.field_text(surface, id) else { return };
