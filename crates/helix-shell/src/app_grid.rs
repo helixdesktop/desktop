@@ -1,14 +1,91 @@
 //! The app grid's layout (helixdesktop/spec `contracts/wayland/README.md`,
-//! "App grid"): pages of apps and folders, kept in
-//! `org.gnome.shell app-picker-layout`.
+//! "App grid", "Order"): pages of apps and folders, alphabetical until the
+//! user rearranges them in Helix (`org.helixdesktop.shell
+//! app-grid-custom-order`), then as kept in `org.gnome.shell
+//! app-picker-layout`.
 
-use gio::glib::{Variant, VariantDict};
+use gio::glib::{CollationKey, Variant, VariantDict};
 
 /// Pages of item ids: an app's desktop file id, or a folder's id.
 pub type Pages = Vec<Vec<String>>;
 
 const SHELL: &str = "org.gnome.shell";
 const KEY: &str = "app-picker-layout";
+const HELIX_SHELL: &str = "org.helixdesktop.shell";
+const CUSTOM: &str = "app-grid-custom-order";
+
+/// How the grid orders its items.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Order {
+    /// By name (the default): see [`sort_by_name`].
+    #[default]
+    Alphabetical,
+    /// As the user arranged them in Helix (`app-picker-layout`); new
+    /// items at their alphabetical place among their neighbours.
+    Custom,
+}
+
+/// The order the user chose: custom once `app-grid-custom-order` is on
+/// (a layout GNOME Shell left behind does not count). Alphabetical
+/// without the key (an older installed schema).
+pub fn order() -> Order {
+    if helix_settings::Schema::open(HELIX_SHELL).get_or(CUSTOM, false) { Order::Custom } else { Order::Alphabetical }
+}
+
+/// Switch to `order`, kept in `app-grid-custom-order`; going back to
+/// alphabetical also resets `app-picker-layout` ("Sort Alphabetically").
+/// False when the key cannot be written (an older installed schema).
+pub fn set_order(order: Order) -> bool {
+    let done = helix_settings::Schema::open(HELIX_SHELL).set(CUSTOM, order == Order::Custom);
+    if order == Order::Alphabetical && helix_settings::has_schema(SHELL) {
+        let s = helix_settings::Settings::new(SHELL);
+        if s.settings_schema().is_some_and(|x| x.has_key(KEY)) {
+            s.reset(KEY);
+        }
+    }
+    gio::Settings::sync();
+    done
+}
+
+/// What an item's shown name sorts by: case-insensitive and in the
+/// locale's collation order (`g_utf8_collate_key`). Where the locale
+/// collates by code point (C, POSIX), accents are ignored first, so that
+/// "Éditeur" still sorts between "Document" and "Files"; ties are then
+/// broken by the accents, the case and finally the name as written.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SortKey(CollationKey, CollationKey, String);
+
+/// Whether the locale's collation orders accented letters with their
+/// base letters (a real locale), unlike C or POSIX.
+fn locale_collates() -> bool {
+    CollationKey::from("é") < CollationKey::from("f")
+}
+
+/// `s` with its combining marks (accents) taken off (decomposed, NFD).
+fn without_marks(s: &str) -> String {
+    gio::glib::normalize(s, gio::glib::NormalizeMode::Default)
+        .chars()
+        // SAFETY: a pure function of a code point.
+        .filter(|&c| unsafe { gio::glib::ffi::g_unichar_ismark(c as u32) } == 0)
+        .collect()
+}
+
+fn sort_key_with(name: &str, collates: bool) -> SortKey {
+    let folded = gio::glib::casefold(name).to_string();
+    let primary = if collates { folded.clone() } else { without_marks(&folded) };
+    SortKey(CollationKey::from(primary), CollationKey::from(folded), name.to_owned())
+}
+
+/// See [`SortKey`].
+pub fn sort_key(name: &str) -> SortKey {
+    sort_key_with(name, locale_collates())
+}
+
+/// Sort `items` by the name `name` gives (see [`SortKey`]), then by `id`.
+pub fn sort_by_name<T>(items: &mut [T], name: impl Fn(&T) -> &str, id: impl Fn(&T) -> &str) {
+    let collates = locale_collates();
+    items.sort_by_cached_key(|item| (sort_key_with(name(item), collates), id(item).to_owned()));
+}
 
 /// `app-picker-layout` (`aa{sv}`: per page, item id → `{position: i}`)
 /// as pages ordered by position.
@@ -130,20 +207,38 @@ fn spill(mut pages: Pages, per: PerPage) -> Pages {
     pages
 }
 
-/// The grid for `items` (id, name): their saved places first (items no
-/// longer there dropped), then new ones by name at the end; at most
-/// `per_page` a page.
-pub fn arrange(saved: &Pages, items: &[(String, String)], per_page: impl Into<PerPage>) -> Pages {
-    let known = |id: &String| items.iter().any(|(i, _)| i == id);
-    let mut pages: Pages = saved.iter().map(|p| p.iter().filter(|id| known(id)).cloned().collect()).collect();
-    let placed: Vec<&String> = saved.iter().flatten().collect();
-    let mut new: Vec<&(String, String)> = items.iter().filter(|(id, _)| !placed.contains(&id)).collect();
-    new.sort_by_key(|(_, name)| name.to_lowercase());
+/// The grid for `items` (id, name) in `order`, at most `per_page` a page.
+/// Alphabetical: every item by name ([`sort_by_name`]), `saved` unused.
+/// Custom: the items' `saved` places (items no longer there dropped);
+/// each new item goes before the first item of the layout whose name
+/// sorts after its own (else at the end of the last page).
+pub fn arrange(saved: &Pages, items: &[(String, String)], per_page: impl Into<PerPage>, order: Order) -> Pages {
+    let mut sorted: Vec<&(String, String)> = items.iter().collect();
+    sort_by_name(&mut sorted, |(_, name)| name, |(id, _)| id);
+    let mut pages: Pages = match order {
+        Order::Alphabetical => vec![sorted.into_iter().map(|(id, _)| id.clone()).collect()],
+        Order::Custom => {
+            let collates = locale_collates();
+            let keys: std::collections::HashMap<&String, (SortKey, &String)> = items.iter().map(|(id, name)| (id, (sort_key_with(name, collates), id))).collect();
+            let key = |id: &String| keys.get(id);
+            let mut pages: Pages = saved.iter().map(|p| p.iter().filter(|id| key(id).is_some()).cloned().collect()).collect();
+            pages.retain(|p| !p.is_empty());
+            if pages.is_empty() {
+                pages.push(Vec::new());
+            }
+            let placed: Vec<&String> = saved.iter().flatten().collect();
+            for (id, _) in sorted.into_iter().filter(|(id, _)| !placed.contains(&id)) {
+                let mine = &keys[id];
+                let after = pages.iter().enumerate().find_map(|(p, page)| page.iter().position(|other| key(other).is_some_and(|k| k > mine)).map(|i| (p, i)));
+                match after {
+                    Some((p, i)) => pages[p].insert(i, id.clone()),
+                    None => pages.last_mut().expect("one page").push(id.clone()),
+                }
+            }
+            pages
+        }
+    };
     pages.retain(|p| !p.is_empty());
-    if pages.is_empty() {
-        pages.push(Vec::new());
-    }
-    pages.last_mut().expect("one page").extend(new.into_iter().map(|(id, _)| id.clone()));
     spill(pages, per_page.into())
 }
 
@@ -201,8 +296,95 @@ mod tests {
     fn arranging() {
         let saved = vec![ids(&["b.desktop", "gone.desktop", "a.desktop"])];
         let all = items(&[("a.desktop", "Atlas"), ("b.desktop", "Bee"), ("z.desktop", "Zed"), ("c.desktop", "Crab")]);
-        assert_eq!(arrange(&saved, &all, 3), [ids(&["b.desktop", "a.desktop", "c.desktop"]), ids(&["z.desktop"])]);
-        assert_eq!(arrange(&Vec::new(), &all, 10), [ids(&["a.desktop", "b.desktop", "c.desktop", "z.desktop"])]);
+        assert_eq!(arrange(&saved, &all, 3, Order::Custom), [ids(&["b.desktop", "a.desktop", "c.desktop"]), ids(&["z.desktop"])]);
+        assert_eq!(arrange(&Vec::new(), &all, 10, Order::Custom), [ids(&["a.desktop", "b.desktop", "c.desktop", "z.desktop"])], "nothing saved: by name");
+        assert_eq!(arrange(&saved, &all, 10, Order::Alphabetical), [ids(&["a.desktop", "b.desktop", "c.desktop", "z.desktop"])]);
+        assert!(arrange(&saved, &[], 10, Order::Custom).is_empty());
+    }
+
+    /// The reporter's case (desktop#321): GNOME Shell left a layout of
+    /// five pages behind (an old order with apps since removed, GNOME's
+    /// defaults on top of the first page, every newer app on the last).
+    /// Without a custom order of the user's in Helix the grid is
+    /// alphabetical at once: folders among the apps by their names.
+    #[test]
+    fn alphabetical_despite_a_stale_gnome_layout() {
+        let stale = vec![
+            ids(&["org.gnome.clocks.desktop", "io.bassi.Showtime.desktop", "org.gnome.Snapshot.desktop", "Utilities", "yelp.desktop", "gone-a.desktop", "firefox.desktop"]),
+            ids(&["gone-b.desktop", "gimp.desktop", "org.gnome.Calculator.desktop"]),
+            ids(&["gone-c.desktop", "org.gnome.Maps.desktop"]),
+            ids(&["org.gnome.Weather.desktop"]),
+            ids(&["org.helixdesktop.Files.desktop", "org.helixdesktop.Terminal.desktop", "zed.desktop"]),
+        ];
+        let all = items(&[
+            ("org.gnome.clocks.desktop", "Clocks"),
+            ("io.bassi.Showtime.desktop", "Showtime"),
+            ("org.gnome.Snapshot.desktop", "Snapshot"),
+            ("Utilities", "Utilities"),
+            ("yelp.desktop", "Help"),
+            ("firefox.desktop", "Firefox"),
+            ("gimp.desktop", "GNU Image Manipulation Program"),
+            ("org.gnome.Calculator.desktop", "Calculator"),
+            ("org.gnome.Maps.desktop", "Maps"),
+            ("org.gnome.Weather.desktop", "Weather"),
+            ("org.helixdesktop.Files.desktop", "Files"),
+            ("org.helixdesktop.Terminal.desktop", "Terminal"),
+            ("zed.desktop", "Zed"),
+            ("Office", "Office"),
+            ("org.example.new.desktop", "atlas"),
+        ]);
+        let pages = arrange(&stale, &all, 6, Order::Alphabetical);
+        let flat: Vec<&str> = pages.iter().flatten().map(|id| all.iter().find(|(i, _)| i == id).unwrap().1.as_str()).collect();
+        assert_eq!(flat, ["atlas", "Calculator", "Clocks", "Files", "Firefox", "GNU Image Manipulation Program", "Help", "Maps", "Office", "Showtime", "Snapshot", "Terminal", "Utilities", "Weather", "Zed"]);
+        assert_eq!(pages.iter().map(Vec::len).collect::<Vec<_>>(), [6, 6, 3], "full pages from the first");
+    }
+
+    /// Rearranged in Helix: the layout is kept as moved, and saved and
+    /// read back it stays so.
+    #[test]
+    fn custom_order_kept_after_a_drag() {
+        let all = items(&[("a", "Atlas"), ("b", "Bee"), ("c", "Crab"), ("d", "Dog")]);
+        let alpha = arrange(&Vec::new(), &all, 3, Order::Alphabetical);
+        assert_eq!(alpha, [ids(&["a", "b", "c"]), ids(&["d"])]);
+        let moved = move_item(&alpha, "d", 0, 0, 3);
+        assert_eq!(moved, [ids(&["d", "a", "b"]), ids(&["c"])]);
+        let saved = parse(&to_variant(&moved));
+        assert_eq!(arrange(&saved, &all, 3, Order::Custom), moved, "the custom order as saved");
+        assert_eq!(arrange(&saved, &all, 3, Order::Alphabetical), alpha, "sorted again");
+    }
+
+    /// In a custom order a new app goes before the first item whose name
+    /// sorts after its own, on that item's page; after them all, at the
+    /// end of the last page.
+    #[test]
+    fn new_apps_placed_alphabetically_in_a_custom_order() {
+        let saved = vec![ids(&["c", "a"]), ids(&["e", "g"])];
+        let all = items(&[("a", "Atlas"), ("c", "Crab"), ("e", "Eel"), ("g", "Gnu"), ("d", "dog"), ("z", "Zebra"), ("b", "Bee"), ("f", "Folder")]);
+        // Bee: before Crab (the first item after it); dog: before Eel;
+        // Folder: before Gnu; Zebra: at the end.
+        assert_eq!(arrange(&saved, &all, 10, Order::Custom), [ids(&["b", "c", "a"]), ids(&["d", "e", "f", "g", "z"])]);
+        // A full page spills into the next.
+        assert_eq!(arrange(&saved, &all, 3, Order::Custom), [ids(&["b", "c", "a"]), ids(&["d", "e", "f"]), ids(&["g", "z"])]);
+    }
+
+    /// Names sort case-insensitively and in the locale's order; accented
+    /// letters with their base letters (also where the locale collates
+    /// by code point); ties by id.
+    #[test]
+    fn locale_aware_names() {
+        let mut names = vec![("1", "Files"), ("2", "Éditeur"), ("3", "document"), ("4", "Zed"), ("5", "apple"), ("6", "Banana"), ("7", "éclair"), ("8", "Document")];
+        sort_by_name(&mut names, |(_, n)| n, |(id, _)| id);
+        let order: Vec<&str> = names.iter().map(|(_, n)| *n).collect();
+        let at = |n: &str| order.iter().position(|x| *x == n).unwrap();
+        assert!(at("apple") < at("Banana") && at("Banana") < at("document"), "{order:?}");
+        assert!(at("document") < at("Éditeur") && at("Éditeur") < at("Files") && at("Files") < at("Zed"), "{order:?}");
+        assert!(at("Document") < at("Éditeur") && at("éclair") < at("Éditeur"), "{order:?}");
+        // The fallback for code-point locales on its own.
+        assert_eq!(without_marks("éditeur"), "editeur");
+        let key = |n: &str| sort_key_with(n, false);
+        assert!(key("Document") < key("Éditeur") && key("Éditeur") < key("Files"));
+        assert!(key("apple") < key("Banana") && key("banana") < key("Cherry"));
+        assert!(key("Éditeur") != key("editeur"), "accents still tell them apart");
     }
 
     #[test]
@@ -232,15 +414,15 @@ mod tests {
         let all: Vec<(String, String)> = (0..23).map(|i| (format!("{i:02}.desktop"), format!("App {i:02}"))).collect();
         let (cols, rows) = (4, 3);
         let with_row = PerPage { first: cols * (rows - 1), rest: cols * rows };
-        let pages = arrange(&Vec::new(), &all, with_row);
+        let pages = arrange(&Vec::new(), &all, with_row, Order::Alphabetical);
         assert_eq!(pages.iter().map(Vec::len).collect::<Vec<_>>(), [8, 12, 3]);
         let flat: Vec<&String> = pages.iter().flatten().collect();
         assert_eq!(flat, all.iter().map(|(id, _)| id).collect::<Vec<_>>(), "each app once, in order");
-        let without = arrange(&Vec::new(), &all, cols * rows);
+        let without = arrange(&Vec::new(), &all, cols * rows, Order::Alphabetical);
         assert_eq!(without.iter().map(Vec::len).collect::<Vec<_>>(), [12, 11]);
         // A saved full first page spills its last row into the next.
         let saved = without.clone();
-        let spilled = arrange(&saved, &all, with_row);
+        let spilled = arrange(&saved, &all, with_row, Order::Custom);
         assert_eq!(spilled[0], saved[0][..8]);
         assert_eq!(spilled[1][..4], saved[0][8..]);
         assert_eq!(spilled.iter().flatten().count(), 23);

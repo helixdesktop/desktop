@@ -3820,6 +3820,10 @@ msgstr "Sua resposta"
 msgid "Clear Recent Apps"
 msgstr "Limpar aplicativos recentes"
 
+#: crates/helix-shell/src/ui/app_grid.rs:360
+msgid "Sort Alphabetically"
+msgstr "Ordenar alfabeticamente"
+
 #: crates/helix-shell/src/ui/app_grid.rs:926
 msgctxt "app grid heading"
 msgid "Recent"

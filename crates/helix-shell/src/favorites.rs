@@ -103,7 +103,7 @@ pub fn members(spec: &FolderSpec, apps: &[App]) -> Vec<String> {
         .filter(|a| !spec.excluded.contains(&a.id))
         .filter(|a| spec.apps.contains(&a.id) || a.categories.iter().any(|c| spec.categories.contains(c)))
         .collect();
-    found.sort_by_key(|a| a.name.to_lowercase());
+    crate::app_grid::sort_by_name(&mut found, |a| &a.name, |a| &a.id);
     found.into_iter().map(|a| a.id.clone()).collect()
 }
 
@@ -250,9 +250,11 @@ mod tests {
 
     #[test]
     fn membership() {
-        let apps = vec![app("z.desktop", "Zed", &["Utility"]), app("a.desktop", "Atlas", &["Utility", "System"]), app("b.desktop", "Bee", &["Game"]), app("x.desktop", "Xcess", &["Utility"])];
+        let apps = vec![app("z.desktop", "Zed", &["Utility"]), app("a.desktop", "Atlas", &["Utility", "System"]), app("b.desktop", "Bee", &["Game"]), app("x.desktop", "Xcess", &["Utility"]), app("e.desktop", "éditeur", &["Utility"])];
         let spec = FolderSpec { name: "Utilities".into(), translate: false, apps: vec!["b.desktop".into()], categories: vec!["Utility".into()], excluded: vec!["x.desktop".into()] };
-        assert_eq!(members(&spec, &apps), ["a.desktop", "b.desktop", "z.desktop"]);
+        // By name as the grid sorts: case-insensitive, accents with
+        // their letters.
+        assert_eq!(members(&spec, &apps), ["a.desktop", "b.desktop", "e.desktop", "z.desktop"]);
         assert_eq!(folder_name(&spec), "Utilities");
         let translated = FolderSpec { name: "no-such.directory".into(), translate: true, ..FolderSpec::default() };
         assert_eq!(folder_name(&translated), "no-such.directory", "falls back to the name");

@@ -161,10 +161,11 @@ fn launch_from_grid(session: &mut HeadlessSession, id: &str) {
 /// timeout clears it, and the item goes.
 #[test]
 fn an_unpinned_app_starts_on_the_dock_until_the_safety_timeout() {
-    // The app first on the grid's first page.
-    let settings = &format!("[org/gnome/desktop/interface]\nenable-hot-corners=false\nenable-animations=true\n\n[org/gnome/shell]\nfavorite-apps=@as []\napp-picker-layout=[{{'{SLOW}.desktop': <{{'position': <0>}}>}}]\n\n[org/gnome/shell/extensions/dash-to-dock]\ndock-fixed=true\nautohide=false\nintellihide=false\nshow-trash=false\nshow-mounts=false\nshow-show-apps-button=false\n");
+    // The app first on the grid's first page: named to sort first (the
+    // grid is alphabetical).
+    let settings = "[org/gnome/desktop/interface]\nenable-hot-corners=false\nenable-animations=true\n\n[org/gnome/shell]\nfavorite-apps=@as []\n\n[org/gnome/shell/extensions/dash-to-dock]\ndock-fixed=true\nautohide=false\nintellihide=false\nshow-trash=false\nshow-mounts=false\nshow-show-apps-button=false\n";
     let env = [("HELIX_LAUNCH_TIMEOUT_MS", "60000"), ("HELIX_SHELL_LAUNCH_TIMEOUT_MS", "2500")];
-    let Some(mut session) = start(settings, &env, |home| app(home, SLOW, "Slow Start")) else { return };
+    let Some(mut session) = start(settings, &env, |home| app(home, SLOW, "Aaa Slow Start")) else { return };
     dock_with(&session, 0, "nothing pinned or running");
     launch_from_grid(&mut session, SLOW);
     let started = Instant::now();
