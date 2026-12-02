@@ -1,6 +1,8 @@
 //! The screenshot notification's "Edit with …" button
 //! (`org.helixdesktop.shell screenshot-edit-command`, helixdesktop/spec
-//! `contracts/gsettings/org.helixdesktop.shell.md`).
+//! `contracts/gsettings/org.helixdesktop.shell.md`), and its "Annotate"
+//! button and the overlay's "Annotate Before Saving", which open Helix's
+//! annotator (helixdesktop/apps#218).
 
 use std::path::Path;
 
@@ -73,6 +75,26 @@ pub fn command_line(command: &str, path: &Path) -> Option<String> {
         out.push(quoted);
     }
     Some(out.join(" "))
+}
+
+/// The annotator's desktop file (Helix Screenshot's, `helix-screenshot
+/// --annotate FILE`).
+pub const ANNOTATOR: &str = "org.helixdesktop.Screenshot.Annotator.desktop";
+
+/// The annotator, when it is installed.
+pub fn annotator() -> Option<gio::AppInfo> {
+    gio::AppInfo::all().into_iter().find(|app| app.id().is_some_and(|id| id == ANNOTATOR))
+}
+
+/// Open `path` in the annotator.
+pub fn annotate(path: &Path) {
+    let Some(app) = annotator() else {
+        tracing::warn!("the annotator is not installed");
+        return;
+    };
+    if let Err(err) = app.launch(&[gio::File::for_path(path)], Some(&crate::app_scope::context(None))) {
+        tracing::warn!(%err, "cannot open the annotator");
+    }
 }
 
 /// Run the configured editor on `path`.

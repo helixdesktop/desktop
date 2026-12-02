@@ -16,6 +16,9 @@
 //!   Capture, the timer menu, Enter.
 //! - A delay: the countdown is shown but not in the image, and the screen
 //!   freezes when it ends.
+//! - Annotate Before Saving (with a stand-in annotator installed): A in
+//!   the overlay, then the screenshot is saved and opened in the
+//!   annotator, not copied or announced.
 //!
 //! Needs helix-comp built next to this test; skipped otherwise.
 
@@ -303,7 +306,15 @@ type Reply = tokio::task::JoinHandle<zbus::Result<HashMap<String, OwnedValue>>>;
 
 impl Shot {
     /// A session with `outputs` monitors side by side, or `None` (skipped).
+    /// No annotator is installed (one on the host is hidden).
     fn start(outputs: usize) -> Option<Shot> {
+        Self::start_with(outputs, false)
+    }
+
+    /// [`Shot::start`], with a stand-in annotator installed when
+    /// `annotator`: it writes the file it is given into `annotated` in the
+    /// session's home.
+    fn start_with(outputs: usize, annotator: bool) -> Option<Shot> {
         let Some(comp) = sibling_binary("helix-comp") else {
             eprintln!("helix-comp is not built next to this test; skipped");
             return None;
@@ -318,6 +329,19 @@ impl Shot {
         let session = HeadlessSession::start_prepared(Options { comp: &comp, shell: Some(&shell), size: SIZE, settings, env }, |home| {
             std::fs::create_dir_all(home.join("Pictures")).unwrap();
             std::fs::write(home.join(".config/user-dirs.dirs"), "XDG_PICTURES_DIR=\"$HOME/Pictures\"\n").unwrap();
+            // The user's applications come first: the stand-in, or the
+            // annotator hidden.
+            let apps = home.join(".local/share/applications");
+            std::fs::create_dir_all(&apps).unwrap();
+            let entry = if annotator {
+                let script = home.join("annotator.sh");
+                std::fs::write(&script, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\n", home.join("annotated").display())).unwrap();
+                std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+                format!("[Desktop Entry]\nType=Application\nName=Annotate\nExec={} %f\nMimeType=image/png;\n", script.display())
+            } else {
+                "[Desktop Entry]\nType=Application\nName=Annotate\nExec=false\nHidden=true\n".to_owned()
+            };
+            std::fs::write(apps.join("org.helixdesktop.Screenshot.Annotator.desktop"), entry).unwrap();
         })?;
         assert!(session.wait_for_log("namespace=\"helix-panel\"", Duration::from_secs(30)), "the shell's panel:\n{}", session.log());
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
@@ -706,4 +730,38 @@ fn delay() {
     let result = shot.answer(&mut app, reply).expect("a region");
     let image = saved_and_copied(&mut app, &saved_path(&result));
     assert_eq!(image.count(GREEN), (image.w * image.h) as usize, "only the window as it was when the countdown ended: no countdown, nothing later");
+}
+
+/// Annotate Before Saving: with the annotator installed the overlay offers
+/// it (A); the screenshot is then saved and opened in the annotator, and
+/// neither copied nor announced (the annotator saves or copies it).
+#[test]
+fn annotate_before_saving() {
+    let Some(mut shot) = Shot::start_with(1, true) else { return };
+    let mut app = App::open(&shot.session, RED, BLUE);
+    let (wx, wy) = window_place(&shot.session, RED, WIN.0 / 2);
+    app.own_clipboard(&mut shot.session, (wx + 20, wy + 20));
+    let banners = shot.banners();
+    shot.session.wait_for_log("shell keys bound again", Duration::from_secs(10));
+    shot.session.input("tap 99");
+    shot.picker_open(1);
+    assert!(shot.session.log().contains("delay: 0, annotate: true }"), "the overlay offers Annotate Before Saving:\n{}", shot.session.log());
+    // A, a region over the window, Enter.
+    let (x0, y0, x1, y1) = (wx + 10, wy + 10, wx + WIN.0 - 10, wy + WIN.1 - 10);
+    shot.session.input(&format!("tap 30\nmove {x0} {y0}\nbutton 272 1\nmove {x1} {y1}\nbutton 272 0\ntap 28"));
+    let annotated = shot.session.home().join("annotated");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !annotated.exists() {
+        assert!(Instant::now() < deadline, "the annotator was not started:\n{}", shot.session.log());
+        app.pump(50);
+    }
+    let saved = shot.saved();
+    assert_eq!(saved.len(), 1, "{saved:?}");
+    let opened = std::fs::read_to_string(&annotated).unwrap();
+    assert_eq!(opened.trim_end(), saved[0].to_string_lossy(), "the annotator opens the screenshot saved");
+    let image = Image::read(&std::fs::read(&saved[0]).unwrap());
+    assert_eq!((image.w, image.h), ((x1 - x0) as u32, (y1 - y0) as u32));
+    app.pump_for(500);
+    assert!(!app.state.lost_clipboard, "not copied");
+    assert_eq!(shot.banners(), banners, "not announced");
 }
