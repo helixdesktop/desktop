@@ -105,6 +105,15 @@ async fn mutter_idle_monitor_and_display_config() {
         &[],
     )
     .await;
+    assert_matches_contract(
+        conn,
+        helix_comp::windows::BUS_NAME,
+        helix_comp::windows::OBJECT_PATH,
+        "org.helixdesktop.Windows",
+        "org.helixdesktop.Windows.xml",
+        &[],
+    )
+    .await;
     // The deprecated configuration and backlight methods are not served.
     assert_matches_contract(
         conn,
@@ -238,6 +247,24 @@ async fn org_gnome_shell() {
         helix_shell::screenshot::OBJECT_PATH,
         "org.helixdesktop.ScreenshotWindowPicker",
         "org.helixdesktop.ScreenshotWindowPicker.xml",
+        &[],
+    )
+    .await;
+    assert_matches_contract(
+        service.connection(),
+        helix_shell::BUS_NAME,
+        helix_shell::screenshot::OBJECT_PATH,
+        "org.helixdesktop.WindowPick",
+        "org.helixdesktop.WindowPick.xml",
+        &[],
+    )
+    .await;
+    assert_matches_contract(
+        service.connection(),
+        helix_shell::introspect::BUS_NAME,
+        helix_shell::introspect::OBJECT_PATH,
+        "org.gnome.Shell.Introspect",
+        "org.gnome.Shell.Introspect.xml",
         &[],
     )
     .await;
