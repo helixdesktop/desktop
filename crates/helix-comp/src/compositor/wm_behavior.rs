@@ -48,6 +48,9 @@ pub struct WmState {
     /// touch) and the client it went to: activation tokens carrying this
     /// serial from that client are granted (`handlers.rs`).
     pub last_press: Option<(smithay::utils::Serial, smithay::reexports::wayland_server::backend::ClientId)>,
+    /// The latest press each app got: a granted activation token is
+    /// refused once the user pressed in another app (`activation.rs`).
+    pub presses: super::activation::Presses<smithay::reexports::wayland_server::backend::ClientId>,
 }
 
 /// Which corner a modifier resize at `pos` moves: the window quarter the
