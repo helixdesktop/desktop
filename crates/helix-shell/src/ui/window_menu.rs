@@ -321,7 +321,9 @@ impl Ui {
 
     /// Close the menu (lighting down the panel pill that opened it).
     pub(super) fn close_window_menu(&mut self) {
-        if self.window_menu.take().is_some_and(|m| m.panel_item.is_some()) {
+        let Some(menu) = self.window_menu.take() else { return };
+        tracing::debug!("menu closed");
+        if menu.panel_item.is_some() {
             self.draw_panel();
         }
     }

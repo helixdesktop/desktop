@@ -1482,6 +1482,7 @@ dependencies = [
  "tracing-subscriber",
  "ureq",
  "wayland-protocols-misc",
+ "x11rb",
  "xkbcommon 0.8.0",
  "zbus",
  "zeroize",

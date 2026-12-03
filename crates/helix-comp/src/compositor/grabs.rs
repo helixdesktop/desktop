@@ -427,6 +427,8 @@ impl TouchGrab<Helix> for TouchMoveGrab {
         if event.slot != self.start_data.slot {
             return;
         }
+        // Past the drag threshold a finger on a title bar is no long press.
+        data.long_press_moved(event.slot, event.location);
         drag_window(data, &self.window, &mut self.initial_location, &mut self.unmaximize, self.start_data.location, event.location);
     }
 
@@ -442,7 +444,10 @@ impl TouchGrab<Helix> for TouchMoveGrab {
 
     forward_touch_passthrough!();
 
+    /// However it ends (lifted, cancelled), a long press timed on the
+    /// title bar is off.
     fn unset(&mut self, data: &mut Helix) {
+        data.frames.long_press = None;
         if !self.ended {
             data.cancel_tile_preview();
         }

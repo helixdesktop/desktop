@@ -9,6 +9,13 @@
 //! Before the fix only the pointer was looked at: a touch on a frame went
 //! to whatever was under it (focusing the window behind) and did nothing.
 //!
+//! A long press on the title bar (helixdesktop/desktop#299), as GTK's
+//! `GtkGestureLongPress` on its header bars and mutter's frames, does
+//! `action-right-click-titlebar`: the window menu, asked of the shell at
+//! the finger. A finger that moves past the drag threshold first drags
+//! the window instead, and a short tap opens nothing. (The menu working by
+//! touch is helix-shell's `window_menu_touch_headless`.)
+//!
 //! Runs the real `helix-comp` headless; needs `dbus-daemon` and Xwayland
 //! (as every headless session), skipped otherwise.
 
@@ -64,6 +71,79 @@ fn asked_to_close(x: &X, window: Window, time: Duration) -> bool {
 /// in, 30 wide).
 fn close_button((wx, wy): (i32, i32), w: i32) -> (i32, i32) {
     (wx + w - 4 - 15, wy - TITLE_H / 2)
+}
+
+/// A window titled `title` at `(x, y)` of `size`, as [`window_at`].
+fn titled_at(x: &X, title: &str, (wx, wy): (i32, i32), (w, h): (u16, u16)) -> Window {
+    let window = x.create((wx as i16, wy as i16), (w, h));
+    x.set8(window, "_NET_WM_NAME", x.atom("UTF8_STRING"), title.as_bytes());
+    x.map_managed(window);
+    x.conn.configure_window(window, &ConfigureWindowAux::new().x(wx).y(wy).width(u32::from(w)).height(u32::from(h))).unwrap();
+    x.flush();
+    until("the window did not go where it asked", || x.position(window) == (wx as i16, wy as i16) && x.size(window) == (w, h));
+    x.sync();
+    window
+}
+
+/// Longer than a long press (GTK's `gtk-long-press-time`, 500 ms).
+const HELD: Duration = Duration::from_millis(1200);
+
+/// X143: a finger held still on the title bar opens the window menu at
+/// the finger; the finger then moves the window no more.
+#[test]
+fn a_long_press_on_the_title_bar_opens_the_window_menu() {
+    let Some((mut session, mut shell)) = xwm::session_with_shell("x11-long-press") else { return };
+    let x = X::new(&session);
+    let window = titled_at(&x, "Held", (150, 200), (300, 200));
+    let id = shell.window("Held").id;
+    // Still within the drag threshold (8 pixels) while held.
+    session.input(&format!("touch down 250 {}", 200 - TITLE_H / 2));
+    session.input(&format!("touch move 253 {}", 200 - TITLE_H / 2 + 2));
+    shell.until("a long press on the title bar did not ask for the window menu", |s| !s.menus.is_empty());
+    assert_eq!(shell.state.menus, [(id, 250, 200 - TITLE_H / 2)], "the menu is for the window, at the finger");
+    // The window moved with the finger's jitter; held now, it stays put.
+    x.sync();
+    let held = x.position(window);
+    session.input(&format!("touch move 330 {}", 200 - TITLE_H / 2 + 60));
+    session.input("touch up");
+    x.sync();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(x.position(window), held, "a finger moving after the long press moved the window");
+    shell.roundtrip();
+    assert_eq!(shell.state.menus.len(), 1, "one menu");
+}
+
+/// X143: a finger that moves past the drag threshold before the long
+/// press drags the window and opens no menu, however long it stays down.
+#[test]
+fn a_finger_moved_on_the_title_bar_opens_no_menu() {
+    let Some((mut session, mut shell)) = xwm::session_with_shell("x11-long-press-drag") else { return };
+    let x = X::new(&session);
+    let window = titled_at(&x, "Dragged", (150, 200), (300, 200));
+    shell.window("Dragged");
+    session.input(&format!("touch down 250 {}", 200 - TITLE_H / 2));
+    for step in 1..=5 {
+        session.input(&format!("touch move {} {}", 250 + step * 8, 200 - TITLE_H / 2));
+    }
+    std::thread::sleep(HELD);
+    session.input("touch up");
+    until("the window did not follow the finger on its title bar", || x.position(window) == (190, 200));
+    shell.roundtrip();
+    assert!(shell.state.menus.is_empty(), "a dragging finger opened the window menu: {:?}", shell.state.menus);
+}
+
+/// X143: a short tap on the title bar opens no menu.
+#[test]
+fn a_tap_on_the_title_bar_opens_no_menu() {
+    let Some((mut session, mut shell)) = xwm::session_with_shell("x11-long-press-tap") else { return };
+    let x = X::new(&session);
+    let window = titled_at(&x, "Tapped", (150, 200), (300, 200));
+    shell.window("Tapped");
+    tap(&mut session, (250, 200 - TITLE_H / 2));
+    std::thread::sleep(HELD);
+    shell.roundtrip();
+    assert!(shell.state.menus.is_empty(), "a tap opened the window menu: {:?}", shell.state.menus);
+    assert_eq!(x.position(window), (150, 200), "a tap moved the window");
 }
 
 /// X140: a finger on the title bar moves the window, which gets focus;
