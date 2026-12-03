@@ -17,6 +17,13 @@
 //! - The app with the focused window may activate another window of its
 //!   own without a good token (Chromium and Electron moving between their
 //!   windows; X11's `_NET_ACTIVE_WINDOW` from the focused window).
+//! - A drop is a user interaction with the app that takes it (#329): the
+//!   app that took a drag's drop (Wayland or XDND) may activate a window
+//!   of its own within [`DROP_GRANT`] of it, whatever token it has (one
+//!   naming the drag's `enter` serial, its last press or no serial, an
+//!   X11 `_NET_ACTIVE_WINDOW` or startup id). That ends at its first
+//!   activation, or at the next press anywhere. Helix doesn't focus the
+//!   drop target by itself.
 //!
 //! Anything else makes the window want attention, and the refusal is
 //! logged at INFO with its reason and the window's app id.
@@ -37,6 +44,10 @@ use super::Helix;
 
 /// The most a token lasts, however little the user did since.
 pub const MAX_AGE: Duration = Duration::from_secs(120);
+
+/// How long after a drop the app that took it may activate its window
+/// (#329).
+pub const DROP_GRANT: Duration = Duration::from_secs(5);
 
 /// How many times faster than real time token ages run
 /// (`HELIX_ACTIVATION_CLOCK_SCALE`, for tests; 1 otherwise).
@@ -161,6 +172,25 @@ pub fn verdict<C: PartialEq>(made: Result<(), Refusal>, issued: Instant, age: Du
     Ok(())
 }
 
+/// A drag dropped on an app that took it (`wl_data_device` or XDND).
+#[derive(Debug)]
+pub struct Dropped {
+    /// The app.
+    pub owner: Owner<ClientId>,
+    /// The window it was dropped on, if known.
+    pub window: Option<Window>,
+    /// When.
+    pub at: Instant,
+}
+
+/// For an activation of a window of `target` after a drop on `dropped`'s
+/// app, now `age` old: `None` if the window isn't that app's (nor the
+/// very window dropped on, `same_window`), else whether the drop is
+/// recent enough to grant it.
+fn drop_grants<C: PartialEq>(dropped: &Owner<C>, age: Duration, target: Option<&Owner<C>>, same_window: bool) -> Option<bool> {
+    (same_window || target.is_some_and(|t| dropped.surely_same(t))).then_some(age < DROP_GRANT)
+}
+
 /// What was decided of a token when it was made (kept in the token's user
 /// data; tokens the compositor makes itself have none and are granted).
 pub struct Made(pub Result<(), Refusal>);
@@ -213,9 +243,30 @@ impl Helix {
     /// (none: to no client).
     pub(super) fn note_press(&mut self, serial: smithay::utils::Serial, surface: Option<&WlSurface>) {
         self.wm.last_press = surface.and_then(|s| s.client()).map(|c| (serial, c.id()));
+        self.wm.dropped = None;
         if let Some(owner) = surface.and_then(|s| self.owner_of(s)) {
             self.wm.presses.note(owner, Instant::now());
         }
+    }
+
+    /// A drag was dropped on `surface`, and its app took it (#329).
+    pub(super) fn note_drop(&mut self, surface: &WlSurface) {
+        let Some(owner) = self.owner_of(surface) else { return };
+        let window = self.window_for_surface(surface);
+        tracing::debug!(app = window.as_ref().map(|w| super::window_list::describe(w).0), "a drop was taken");
+        self.wm.dropped = Some(Dropped { owner, window, at: Instant::now() });
+    }
+
+    /// Whether `window` belongs to the app the latest drop went to (then
+    /// forgotten: its first activation ends it), and that was recently
+    /// enough for it to activate.
+    fn take_drop_for(&mut self, window: &Window) -> bool {
+        let Some(dropped) = self.wm.dropped.as_ref() else { return false };
+        let target = self.window_owner(window);
+        let same_window = dropped.window.as_ref() == Some(window);
+        let Some(grants) = drop_grants(&dropped.owner, age(dropped.at), target.as_ref(), same_window) else { return false };
+        self.wm.dropped = None;
+        grants
     }
 
     /// A client made a token: decide whether it is for the user's input
@@ -258,6 +309,7 @@ impl Helix {
     /// wanting attention (and log why).
     pub(super) fn activate_or_attention(&mut self, window: &Window, result: Result<(), Refusal>) {
         let app = super::window_list::describe(window).0;
+        let after_drop = self.take_drop_for(window);
         match result {
             Ok(()) => {
                 tracing::debug!(app, "activation granted");
@@ -265,6 +317,10 @@ impl Helix {
             }
             Err(refusal) if self.focused_app_owns(window) => {
                 tracing::debug!(app, token = %refusal, "activation granted: the focused app's own window");
+                self.focus_window(window);
+            }
+            Err(refusal) if after_drop => {
+                tracing::debug!(app, token = %refusal, "activation granted after a drop");
                 self.focus_window(window);
             }
             Err(refusal) => {
@@ -354,6 +410,22 @@ mod tests {
         for refusal in [Refusal::NotLatestPress, Refusal::OtherClientsSurface] {
             assert_eq!(verdict(Err(refusal.clone()), issued, Duration::ZERO, Some(&APP), Some(&Owner::Wayland(APP)), &presses), Err(refusal));
         }
+    }
+
+    #[test]
+    fn a_drop_lets_its_app_activate_soon_after() {
+        let target = Owner::Wayland(APP);
+        assert_eq!(drop_grants(&target, Duration::from_secs(4), Some(&Owner::Wayland(APP)), false), Some(true));
+        assert_eq!(drop_grants(&target, DROP_GRANT, Some(&Owner::Wayland(APP)), false), Some(false), "too late");
+        assert_eq!(drop_grants(&target, Duration::ZERO, Some(&Owner::Wayland(OTHER)), false), None, "another app's window");
+        // X11 apps by process; the very window dropped on whatever its
+        // process.
+        let x11 = Owner::X11(XWAYLAND, Some(100));
+        assert_eq!(drop_grants(&x11, Duration::ZERO, Some(&Owner::X11(XWAYLAND, Some(100))), false), Some(true));
+        assert_eq!(drop_grants(&x11, Duration::ZERO, Some(&Owner::X11(XWAYLAND, Some(200))), false), None);
+        let unknown = Owner::X11(XWAYLAND, None);
+        assert_eq!(drop_grants(&unknown, Duration::ZERO, Some(&Owner::X11(XWAYLAND, None)), false), None, "unknown processes are not surely one app");
+        assert_eq!(drop_grants(&unknown, Duration::ZERO, Some(&Owner::X11(XWAYLAND, None)), true), Some(true));
     }
 
     #[test]
