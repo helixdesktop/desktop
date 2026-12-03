@@ -30,6 +30,7 @@ pub mod geoclue_agent;
 pub mod heap;
 pub mod housekeeping;
 pub mod ibus;
+pub mod introspect;
 pub mod idle;
 pub mod input_sources;
 pub mod keyring_prompt;
@@ -447,6 +448,9 @@ pub enum UiRequest {
     WindowAttention { id: u32, wanting: bool, title: String, app_id: String },
     /// The apps with windows (app id → 1 running, 2 focused).
     RunningApps(HashMap<String, u32>),
+    /// A window opened, closed, was renamed or took the focus
+    /// (`org.gnome.Shell.Introspect.WindowsChanged`).
+    WindowsChanged,
     /// The tray's calendar shows `[from, to)`: read its data.
     Calendar { from: i64, to: i64 },
     /// A media button in the tray; then read the calendar data again.
@@ -830,6 +834,7 @@ impl ShellService {
             .build()
             .await?;
         agent_access.set_public(&public);
+        let introspection = introspect::Introspect::default();
         let conn = builder
             .serve_at(OBJECT_PATH, Shell { state: state.clone(), ui: ui.clone(), lock: lock_status.clone() })?
             .serve_at(OBJECT_PATH, extensions::Extensions)?
@@ -846,6 +851,8 @@ impl ShellService {
                 screenshot::OBJECT_PATH,
                 screenshot::WindowPicker { screens: screenshot::Screens::new(ui.clone()) },
             )?
+            .serve_at(screenshot::OBJECT_PATH, screenshot::WindowPick { screens: screenshot::Screens::new(ui.clone()) })?
+            .serve_at(introspect::OBJECT_PATH, introspection.clone())?
             .serve_at(
                 screenshot::OBJECT_PATH,
                 screenshot::HelixScreenshot { screens: screenshot::Screens::with_notifications(ui.clone(), center.clone()) },
@@ -866,6 +873,7 @@ impl ShellService {
             .serve_at(agent::OBJECT_PATH, agent::AgentAccessSettings { access: agent_access.clone() })?
             .build()
             .await?;
+        let _ = introspection.conn.set(conn.clone());
         // Temporary changes a shell that did not stop normally left
         // pending: put back before the desktop shows.
         agent_access.restore_leftovers().await;
@@ -895,6 +903,7 @@ impl ShellService {
             (&public, tray::BUS_NAME),
             (&conn, night_light::BUS_NAME),
             (&conn, recording::BUS_NAME),
+            (&conn, introspect::BUS_NAME),
         ] {
             match conn.request_name_with_flags(name, RequestNameFlags::DoNotQueue.into()).await {
                 Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner) => {}
@@ -1479,6 +1488,11 @@ impl UiBridge {
             }
             UiRequest::RunningApps(apps) => {
                 portal_dialog::set_running(&self.conn, apps).await;
+                introspect::changed(&self.conn, true).await;
+                Ok(())
+            }
+            UiRequest::WindowsChanged => {
+                introspect::changed(&self.conn, false).await;
                 Ok(())
             }
             UiRequest::LockArt(url) => {

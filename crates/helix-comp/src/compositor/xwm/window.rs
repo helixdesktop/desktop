@@ -98,6 +98,30 @@ pub(super) struct State {
     /// left, right) its full screen spans, as the X server had them when
     /// the client named them: x, y, width, height in X pixels.
     pub fullscreen_monitors: Option<[[i32; 4]; 4]>,
+    /// What the client wrote, as it wrote it, for `helixctl`
+    /// (`org.helixdesktop.Windows`): `WM_NORMAL_HINTS`, `_MOTIF_WM_HINTS`,
+    /// `WM_PROTOCOLS`, `_NET_STARTUP_ID`.
+    pub size_hints: Option<x11rb::properties::WmSizeHints>,
+    pub motif: Vec<u32>,
+    pub protocols: Vec<u32>,
+    pub startup_id: Option<String>,
+}
+
+/// What a window's client wrote and the window manager made of it, for
+/// `helixctl` (`org.helixdesktop.Windows`).
+#[derive(Debug, Clone, Default)]
+pub struct Inspected {
+    pub managed: bool,
+    pub viewable: bool,
+    pub window_types: Vec<String>,
+    pub net_state: Vec<String>,
+    pub size_hints: Option<x11rb::properties::WmSizeHints>,
+    pub motif: Vec<u32>,
+    pub protocols: Vec<String>,
+    pub startup_id: Option<String>,
+    pub hints_set: bool,
+    pub frame_extents: [i32; 4],
+    pub sync: Option<(bool, bool)>,
 }
 
 /// `_NET_WM_SYNC_REQUEST` (EWMH): a client that takes part is told a
@@ -212,6 +236,28 @@ impl XWin {
 
     pub fn transient_for(&self) -> Option<XId> {
         self.state().transient_for
+    }
+
+    /// What [`Inspected`] says, now.
+    pub fn inspect(&self) -> Inspected {
+        let a = &self.0.atoms;
+        let s = self.state();
+        let names = |atoms: &mut dyn Iterator<Item = u32>| atoms.map(|atom| a.name_of(atom).map_or_else(|| format!("atom {atom}"), str::to_owned)).collect::<Vec<_>>();
+        let mut net_state: Vec<String> = names(&mut s.net_state.iter().copied());
+        net_state.sort();
+        Inspected {
+            managed: s.managed,
+            viewable: s.viewable,
+            window_types: names(&mut s.window_type.iter().copied()),
+            net_state,
+            size_hints: s.size_hints,
+            motif: s.motif.clone(),
+            protocols: names(&mut s.protocols.iter().copied()),
+            startup_id: s.startup_id.clone(),
+            hints_set: s.hints_set,
+            frame_extents: s.frame_extents,
+            sync: s.sync.request.then_some((s.sync.counter.is_some(), s.sync.broken)),
+        }
     }
 
     /// Whether the client draws its own decorations (as Smithay's

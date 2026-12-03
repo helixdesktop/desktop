@@ -4148,6 +4148,10 @@ msgstr "拖动，或用方向键移动、Ctrl+方向键调整大小 · 回车确
 msgid "Click, or arrows and Enter, to pick a color · Esc to cancel"
 msgstr "点击，或用方向键和回车键选取颜色 · Esc 取消"
 
+#: crates/helix-shell/src/ui/capture.rs
+msgid "Click a window, or arrows and Enter, to inspect it · Esc to cancel"
+msgstr "点击窗口，或用方向键和回车键检查窗口 · Esc 取消"
+
 #: crates/helix-shell/src/ui/capture.rs:304
 msgid "Click a window, or arrows and Enter, to capture it · Esc to cancel"
 msgstr "点击窗口，或用方向键和回车键捕获窗口 · Esc 取消"

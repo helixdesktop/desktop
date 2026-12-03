@@ -626,7 +626,9 @@ impl Helix {
 
     fn x11_mapped_override(&mut self, x11: X11Window) {
         let location = x11.last_configure().loc;
-        self.space.map_element(Window::new_x11_window(x11), location, false);
+        let window = Window::new_x11_window(x11);
+        self.space.map_element(window.clone(), location, false);
+        self.log_mapped(&window);
     }
 
     fn x11_unmapped(&mut self, x11: X11Window) {
@@ -781,10 +783,12 @@ impl Helix {
         tracing::debug!(pager, from_focused, "X11 activation request");
         if pager || from_focused || self.focused_app_owns(&window) {
             self.focus_window(&window);
+            let why = if pager { "granted: a pager" } else if from_focused { "granted: from the focused window" } else { "granted: the focused app's own window" };
+            self.note_activation(&window, "_NET_ACTIVE_WINDOW", why.to_owned());
         } else if let Some(ping) = self.x11ping.as_ref() {
             ping.ask_startup_id(x11.window_id());
         } else {
-            self.activate_or_attention(&window, Err(super::activation::Refusal::NoToken));
+            self.activate_or_attention(&window, Err(super::activation::Refusal::NoToken), "_NET_ACTIVE_WINDOW");
         }
     }
 
@@ -800,7 +804,7 @@ impl Helix {
         let Some(window) = self.x11_by_id(id) else { return };
         let target = self.window_owner(&window);
         let result = self.use_token(startup_id.as_deref(), target.as_ref());
-        self.activate_or_attention(&window, result);
+        self.activate_or_attention(&window, result, "_NET_ACTIVE_WINDOW (_NET_STARTUP_ID)");
     }
 
     /// `_NET_WM_MOVERESIZE` move (8): the window follows the pointer whose

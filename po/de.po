@@ -4288,6 +4288,10 @@ msgstr ""
 "Klicken oder Pfeiltasten und Enter, um eine Farbe zu wählen · Esc zum "
 "Abbrechen"
 
+#: crates/helix-shell/src/ui/capture.rs
+msgid "Click a window, or arrows and Enter, to inspect it · Esc to cancel"
+msgstr "Fenster anklicken oder Pfeiltasten und Enter, um es zu untersuchen · Esc zum Abbrechen"
+
 #: crates/helix-shell/src/ui/capture.rs:304
 msgid "Click a window, or arrows and Enter, to capture it · Esc to cancel"
 msgstr ""

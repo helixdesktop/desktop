@@ -4272,6 +4272,10 @@ msgid "Click, or arrows and Enter, to pick a color · Esc to cancel"
 msgstr ""
 "Pulse, o use las flechas e Intro, para elegir un color · Esc para cancelar"
 
+#: crates/helix-shell/src/ui/capture.rs
+msgid "Click a window, or arrows and Enter, to inspect it · Esc to cancel"
+msgstr "Pulse en una ventana, o use las flechas e Intro, para inspeccionarla · Esc para cancelar"
+
 #: crates/helix-shell/src/ui/capture.rs:304
 msgid "Click a window, or arrows and Enter, to capture it · Esc to cancel"
 msgstr ""

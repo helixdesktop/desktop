@@ -4266,6 +4266,10 @@ msgstr ""
 "Клацніть або використовуйте стрілки та Enter, щоб вибрати колір · Esc — "
 "скасувати"
 
+#: crates/helix-shell/src/ui/capture.rs
+msgid "Click a window, or arrows and Enter, to inspect it · Esc to cancel"
+msgstr "Клацніть вікно або використовуйте стрілки та Enter, щоб дослідити його · Esc — скасувати"
+
 #: crates/helix-shell/src/ui/capture.rs:304
 msgid "Click a window, or arrows and Enter, to capture it · Esc to cancel"
 msgstr ""

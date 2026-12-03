@@ -12,7 +12,7 @@ use super::window::XWin;
 
 /// The properties read when a window is managed or shown, and again when
 /// one changes.
-fn watched(a: &Atoms) -> [u32; 12] {
+fn watched(a: &Atoms) -> [u32; 13] {
     [
         a.WM_NAME,
         a._NET_WM_NAME,
@@ -26,6 +26,7 @@ fn watched(a: &Atoms) -> [u32; 12] {
         a._MOTIF_WM_HINTS,
         a._GTK_FRAME_EXTENTS,
         a._NET_WM_SYNC_REQUEST_COUNTER,
+        a._NET_STARTUP_ID,
     ]
 }
 
@@ -110,21 +111,25 @@ fn apply(a: &Atoms, win: &XWin, atom: u32, reply: Option<&GetPropertyReply>) {
             s.hints.max = if flags & 32 != 0 { pair(7) } else { None };
             s.hints.max = s.hints.max.filter(|(w, h)| *w > 0 || *h > 0);
             s.hints.user_position = flags & 1 != 0;
+            s.size_hints = reply.and_then(|r| x11rb::properties::WmSizeHints::from_reply(r).ok().flatten());
         }
         x if x == a.WM_TRANSIENT_FOR => {
             s.transient_for = cardinals(reply).first().copied().filter(|w| *w != x11rb::NONE && *w != win.window_id());
         }
         x if x == a.WM_PROTOCOLS => {
             let v = cardinals(reply);
+            s.protocols = v.iter().copied().take(32).collect();
             s.delete_window = v.contains(&a.WM_DELETE_WINDOW);
             s.take_focus = v.contains(&a.WM_TAKE_FOCUS);
             s.sync.request = v.contains(&a._NET_WM_SYNC_REQUEST);
         }
         x if x == a._NET_WM_SYNC_REQUEST_COUNTER => s.sync.counter = cardinals(reply).first().copied().filter(|c| *c != x11rb::NONE),
+        x if x == a._NET_STARTUP_ID => s.startup_id = text(reply).map(|t| t.chars().take(256).collect()),
         x if x == a._NET_WM_PID => s.pid = cardinals(reply).first().copied().filter(|p| *p > 0),
         x if x == a._NET_WM_WINDOW_TYPE => s.window_type = cardinals(reply),
         x if x == a._MOTIF_WM_HINTS => {
             let v = cardinals(reply);
+            s.motif = v.iter().copied().take(5).collect();
             // flags, functions, decorations: decorations given and none.
             s.client_decorated = v.first().is_some_and(|f| f & 2 != 0) && v.get(2) == Some(&0);
         }

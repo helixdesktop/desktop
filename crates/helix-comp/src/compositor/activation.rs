@@ -307,36 +307,42 @@ impl Helix {
     /// Focus `window` for an activation decided `result`; or, refused,
     /// unless the focused app is activating a window of its own, mark it
     /// wanting attention (and log why).
-    pub(super) fn activate_or_attention(&mut self, window: &Window, result: Result<(), Refusal>) {
+    /// `how`: what asked (for `helixctl`'s activation history).
+    pub(super) fn activate_or_attention(&mut self, window: &Window, result: Result<(), Refusal>, how: &'static str) {
         let app = super::window_list::describe(window).0;
         let after_drop = self.take_drop_for(window);
-        match result {
+        let outcome = match result {
             Ok(()) => {
                 tracing::debug!(app, "activation granted");
                 self.focus_window(window);
+                "granted".to_owned()
             }
             Err(refusal) if self.focused_app_owns(window) => {
                 tracing::debug!(app, token = %refusal, "activation granted: the focused app's own window");
                 self.focus_window(window);
+                format!("granted: the focused app's own window (token: {refusal})")
             }
             Err(refusal) if after_drop => {
                 tracing::debug!(app, token = %refusal, "activation granted after a drop");
                 self.focus_window(window);
+                format!("granted after a drop (token: {refusal})")
             }
             Err(refusal) => {
                 tracing::info!(app, reason = %refusal, "activation refused; the window wants attention");
                 self.set_attention(window, true);
+                format!("refused: {refusal}; wants attention")
             }
-        }
+        };
+        self.note_activation(window, how, outcome);
     }
 
     /// `surface`'s window asks to be activated with `token` (an
     /// `xdg_activation_v1` token, or `None`).
-    pub fn activate_with_token(&mut self, token: Option<&str>, surface: &WlSurface) {
+    pub fn activate_with_token(&mut self, token: Option<&str>, surface: &WlSurface, how: &'static str) {
         let target = self.owner_of(surface);
         let result = self.use_token(token, target.as_ref());
         if let Some(window) = self.window_for_surface(surface) {
-            self.activate_or_attention(&window, result);
+            self.activate_or_attention(&window, result, how);
         }
     }
 }

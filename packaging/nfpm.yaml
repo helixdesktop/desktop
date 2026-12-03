@@ -35,6 +35,11 @@ contents:
     dst: /usr/bin/helix-bluetooth-sendto
   - src: ./stage/usr/bin/helix-extensions
     dst: /usr/bin/helix-extensions
+  # helixctl (the window inspector) and its man page.
+  - src: ./stage/usr/bin/helixctl
+    dst: /usr/bin/helixctl
+  - src: ./stage/usr/share/man/man1/helixctl.1.gz
+    dst: /usr/share/man/man1/helixctl.1.gz
   # helix-agent (Agent Access), its man page and completions.
   - src: ./stage/usr/bin/helix-agent
     dst: /usr/bin/helix-agent

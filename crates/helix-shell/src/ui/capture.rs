@@ -107,7 +107,7 @@ fn cursor_for(mode: PickMode, shot: ShotMode, at: PointerAt) -> CursorShape {
     }
     match mode {
         PickMode::Area | PickMode::Point | PickMode::Direct(Kind::Region) => CursorShape::Crosshair,
-        PickMode::Window | PickMode::Direct(_) => CursorShape::Default,
+        PickMode::Window | PickMode::Inspect | PickMode::Direct(_) => CursorShape::Default,
         PickMode::Overlay { .. } => match (at.editing, shot) {
             (Some(grip), _) => grip_cursor(grip),
             _ if at.on_tool => CursorShape::Default,
@@ -402,6 +402,7 @@ fn hint(mode: PickMode) -> &'static str {
         PickMode::Area | PickMode::Direct(Kind::Region) => tr("Drag, or arrows to move and Ctrl+arrows to resize · Enter to confirm · Esc to cancel"),
         PickMode::Point => tr("Click, or arrows and Enter, to pick a color · Esc to cancel"),
         PickMode::Window | PickMode::Direct(Kind::Window) => tr("Click a window, or arrows and Enter, to capture it · Esc to cancel"),
+        PickMode::Inspect => tr("Click a window, or arrows and Enter, to inspect it · Esc to cancel"),
         PickMode::Direct(Kind::Output) => tr("Click a screen, or arrows and Enter, to capture it · Esc to cancel"),
         PickMode::Overlay { annotate: true, .. } => tr("R, W, C: region, window, screen · V: record · P: pointer · T: timer · A: annotate · Enter: capture · Esc: cancel"),
         PickMode::Overlay { .. } => tr("R, W, C: region, window, screen · V: record · P: pointer · T: timer · Enter: capture · Esc: cancel"),
@@ -964,7 +965,7 @@ impl Ui {
                 let (x, y, sw, sh) = span(drag.start, drag.now);
                 Some((x as i32, y as i32, sw.round() as i32, sh.round() as i32))
             }
-            (None, Some(ShotMode::Region)) | (None, None) if picker.mode != PickMode::Point && picker.mode != PickMode::Window => {
+            (None, Some(ShotMode::Region)) | (None, None) if !matches!(picker.mode, PickMode::Point | PickMode::Window | PickMode::Inspect) => {
                 picker.shot.selection.filter(|(v, _)| *v == index).map(|(_, (x, y, sw, sh))| (x as i32, y as i32, sw.round() as i32, sh.round() as i32))
             }
             (None, Some(ShotMode::Window)) => window_rect.map(|(x, y, ww, wh)| (x - view.origin.0, y - view.origin.1, ww, wh)),
@@ -973,7 +974,7 @@ impl Ui {
         // The point the arrow keys move (pickers of a point or a window).
         let key_point = picker
             .point
-            .filter(|(v, _)| *v == index && matches!(picker.mode, PickMode::Point | PickMode::Window) || shot_mode == Some(ShotMode::Window) && picker.point.is_some_and(|(v, _)| v == index))
+            .filter(|(v, _)| *v == index && matches!(picker.mode, PickMode::Point | PickMode::Window | PickMode::Inspect) || shot_mode == Some(ShotMode::Window) && picker.point.is_some_and(|(v, _)| v == index))
             .map(|(_, (px, py))| (px as i32, py as i32));
         let screen_mode = shot_mode == Some(ShotMode::Screen);
         match clear {
@@ -1315,7 +1316,7 @@ impl Ui {
         match event.kind {
             PointerEventKind::Press { button: BTN_RIGHT, .. } => self.finish_pick(Picked::Cancelled),
             PointerEventKind::Press { button: BTN_LEFT, .. } => {
-                if matches!(mode, PickMode::Point | PickMode::Window) {
+                if matches!(mode, PickMode::Point | PickMode::Window | PickMode::Inspect) {
                     let (x, y) = event.position;
                     self.finish_pick(Picked::Point(origin.0 + x.floor() as i32, origin.1 + y.floor() as i32));
                 } else {
@@ -1520,7 +1521,7 @@ impl Ui {
                 let o = picker.views[v].origin;
                 Picked::Area(Area::new(o.0 + x.round() as i32, o.1 + y.round() as i32, w.round() as i32, h.round() as i32))
             }),
-            PickMode::Point | PickMode::Window => picker.point.map(|(v, (x, y))| {
+            PickMode::Point | PickMode::Window | PickMode::Inspect => picker.point.map(|(v, (x, y))| {
                 let o = picker.views[v].origin;
                 Picked::Point(o.0 + x.floor() as i32, o.1 + y.floor() as i32)
             }),

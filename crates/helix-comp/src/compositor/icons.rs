@@ -40,6 +40,20 @@ fn icon_of(window: &Window) -> Option<Arc<Icon>> {
 }
 
 impl Helix {
+    /// `window`'s icon, for `helixctl`: its name or image sizes.
+    pub(super) fn describe_icon(&self, window: &Window) -> serde_json::Value {
+        if let Some(x11) = window.x11_surface() {
+            return match self.icons.x11.get(&x11.window_id()) {
+                Some((_, Some((_, size)))) => serde_json::json!({ "from": "_NET_WM_ICON", "sizes": [size] }),
+                _ => serde_json::Value::Null,
+            };
+        }
+        match icon_of(window) {
+            Some(icon) => serde_json::json!({ "from": "xdg_toplevel_icon_v1", "name": icon.name, "sizes": icon.images.iter().map(|i| serde_json::json!([i.size, i.scale])).collect::<Vec<_>>() }),
+            None => serde_json::Value::Null,
+        }
+    }
+
     /// What `window`'s icon is now (reading an X11 window's the first time).
     pub fn icon_key(&mut self, window: &Window) -> IconKey {
         if let Some(x11) = window.x11_surface() {
