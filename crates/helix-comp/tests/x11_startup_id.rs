@@ -6,8 +6,9 @@
 //! window to be activated with that token as the window's `_NET_STARTUP_ID`
 //! (or its client leader's, where GTK 3 puts it) gets focus, as the token
 //! would on Wayland; once. Other requests only make the window want
-//! attention. Under either window manager (`HELIX_XWM`); the shell is the
-//! test.
+//! attention. The token lasts until the user presses in another app's
+//! window (two minutes at most), not a fixed time (helixdesktop/desktop#327).
+//! Under either window manager (`HELIX_XWM`); the shell is the test.
 
 mod common;
 
@@ -115,4 +116,44 @@ fn other_startup_ids_only_want_attention() {
     set_startup_id(&x, background, "xterm-1234-host-xterm-0_TIME5678");
     ask_activation(&x, background);
     wants_attention(&x, &mut shell, background, id, "a startup id that is not a token");
+}
+
+/// The activation clock 40 times faster (`HELIX_ACTIVATION_CLOCK_SCALE`):
+/// 400 ms are 16 s.
+fn scaled_session(name: &str) -> Option<(helix_test_support::headless::HeadlessSession, Shell)> {
+    xwm::session_with_shell_env(name, vec![("HELIX_ACTIVATION_CLOCK_SCALE".to_owned(), "40".to_owned())])
+}
+
+/// The shell's token used 16 s after it was made, the user having done
+/// nothing since (a slow app's first window): activated.
+#[test]
+fn the_shells_token_lasts_while_the_user_does_nothing_else() {
+    let Some((session, mut shell)) = scaled_session("x11-startup-late") else { return };
+    let x = X::new(&session);
+    let (background, id, _) = two_windows(&x, &mut shell);
+    let token = shell.token();
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    set_startup_id(&x, background, &token);
+    ask_activation(&x, background);
+    activated(&x, &mut shell, background, id, "the shell's token 16 s later");
+}
+
+/// A click in another app's window (a Wayland client's) after the token
+/// was made: the window only wants attention.
+#[test]
+fn a_click_in_another_app_refuses_the_shells_token() {
+    let Some((mut session, mut shell)) = scaled_session("x11-startup-elsewhere") else { return };
+    let x = X::new(&session);
+    let (background, id, _) = two_windows(&x, &mut shell);
+    let token = shell.token();
+    let mut other = common::connect(&session);
+    let (window, ()) = other.toplevel((300, 300), |_, _| {});
+    let (px, py) = common::point_over(&mut session, &mut other, &window.surface, (i32::from(xwm::SCREEN.0), i32::from(xwm::SCREEN.1)));
+    session.input(&format!("click {px} {py}"));
+    other.roundtrip();
+    assert!(other.state.press.is_some(), "the click did not reach the other app");
+    set_startup_id(&x, background, &token);
+    ask_activation(&x, background);
+    wants_attention(&x, &mut shell, background, id, "a click in another app since the token");
+    assert!(session.log().contains("interacted with another app"), "the refusal does not say why");
 }

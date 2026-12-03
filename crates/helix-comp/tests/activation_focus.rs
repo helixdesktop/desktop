@@ -43,7 +43,7 @@ fn tokens_need_the_users_input() {
     let token = thief.token(Some(&b1.surface), pressed);
     thief.activate_token(token, &b1.surface);
     assert!(a_focused(&mut user), "another client's key press let the thief take focus");
-    assert!(session.log().contains("granted=false"), "denied activations are logged");
+    assert!(session.log().contains("activation refused"), "refused activations are logged");
 
     // A click on b2 (the thief's last window, on top of b1): the
     // thief's own click serial lets it activate b1.

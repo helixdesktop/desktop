@@ -768,8 +768,10 @@ impl Helix {
     /// An X11 app asks for its window to be activated (`_NET_ACTIVE_WINDOW`,
     /// as `xdg_activation_v1` on Wayland): granted for a pager (`wmctrl -a`,
     /// `xdotool windowactivate`) and for an app moving between its own
-    /// windows (the request names the focused window as its active one);
-    /// otherwise it depends on the window's startup notification id
+    /// windows (the request names the focused window as its active one,
+    /// or the focused window is surely the same app's: the same process,
+    /// as a Wayland app activating its own window); otherwise it depends
+    /// on the window's startup notification id
     /// ([`Self::x11_startup_id`]).
     fn x11_activate(&mut self, x11: X11Window, source: u32, current: Option<X11Window>) {
         let Some(window) = self.x11_window(&x11) else { return };
@@ -777,31 +779,28 @@ impl Helix {
         let from_focused = current.is_some_and(|active| focused.as_ref().and_then(|w| w.x11_surface()) == Some(&active));
         let pager = source == 2;
         tracing::debug!(pager, from_focused, "X11 activation request");
-        if pager || from_focused {
+        if pager || from_focused || self.focused_app_owns(&window) {
             self.focus_window(&window);
         } else if let Some(ping) = self.x11ping.as_ref() {
             ping.ask_startup_id(x11.window_id());
         } else {
-            self.set_attention(&window, true);
+            self.activate_or_attention(&window, Err(super::activation::Refusal::NoToken));
         }
     }
 
     /// The startup notification id (`_NET_STARTUP_ID`) of X11 window `id`,
     /// which asked to be activated: an activation token Helix grants (the
     /// shell launched or woke the app, which was handed the token as
-    /// `DESKTOP_STARTUP_ID` or `desktop-startup-id`) activates it, once,
+    /// `DESKTOP_STARTUP_ID` or `desktop-startup-id`, and the user has not
+    /// pressed in another app since; `activation.rs`) activates it, once,
     /// as the token would on Wayland; otherwise the window wants
     /// attention, as for a token Helix does not grant (`Windows wanting
     /// attention`).
     pub(super) fn x11_startup_id(&mut self, id: u32, startup_id: Option<String>) {
         let Some(window) = self.x11_by_id(id) else { return };
-        let granted = startup_id.is_some_and(|t| self.take_activation_token(&t));
-        tracing::debug!(granted, "X11 activation request with a startup id");
-        if granted {
-            self.focus_window(&window);
-        } else {
-            self.set_attention(&window, true);
-        }
+        let target = self.window_owner(&window);
+        let result = self.use_token(startup_id.as_deref(), target.as_ref());
+        self.activate_or_attention(&window, result);
     }
 
     /// `_NET_WM_MOVERESIZE` move (8): the window follows the pointer whose

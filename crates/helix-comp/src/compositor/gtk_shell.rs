@@ -94,19 +94,13 @@ impl Dispatch<gtk_surface1::GtkSurface1, GtkSurfaceData> for Helix {
                 data.modal.store(modal, Ordering::Relaxed);
                 state.set_modal(&surface, modal);
             }
-            // As an activation without a token: the window wants
-            // attention instead of taking focus.
-            gtk_surface1::Request::Present { .. } => {
-                if let Some(window) = state.window_for_surface(&surface) {
-                    state.set_attention(&window, true);
-                }
-            }
+            // An activation without a token: the window wants attention
+            // instead of taking focus, unless its app has the focused
+            // window.
+            gtk_surface1::Request::Present { .. } => state.activate_with_token(None, &surface),
             // The startup id is an activation token (GTK passes on the
             // XDG_ACTIVATION_TOKEN it was started with).
-            gtk_surface1::Request::RequestFocus { startup_id } => {
-                let token = startup_id.map(XdgActivationToken::from);
-                state.activate_with_token(token.as_ref(), &surface);
-            }
+            gtk_surface1::Request::RequestFocus { startup_id } => state.activate_with_token(startup_id.as_deref(), &surface),
             gtk_surface1::Request::TitlebarGesture { gesture, .. } => {
                 let gesture = match gesture {
                     smithay::reexports::wayland_server::WEnum::Value(g) => g as u32,
