@@ -202,10 +202,11 @@ and
 .BR _NET_WM_SYNC_REQUEST ).
 .SH ACCESS
 Only the session's user may look, and only from outside an app sandbox
-(Flatpak, snap), unless
-.B org.gnome.shell development-tools
-is on, as in GNOME Shell. Others get
+(Flatpak, snap). Others get
 .BR org.freedesktop.DBus.Error.AccessDenied .
+Unlike GNOME Shell,
+.B org.gnome.shell development-tools
+does not let sandboxed apps in.
 GNOME's own
 .B org.gnome.Shell.Introspect
 interface, which Helix's shell serves for tools written against GNOME, has

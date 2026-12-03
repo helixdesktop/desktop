@@ -44,8 +44,8 @@ Options:
   -h, --help         This help
   -V, --version      helixctl's version
 
-Only the session's user may look, from outside an app sandbox (Flatpak,
-snap), or from inside one while org.gnome.shell development-tools is on.
+Only the session's user may look, and only from outside an app sandbox
+(Flatpak, snap).
 Window titles are shown; window contents and the clipboard never are.
 
 With RUST_LOG=helix_comp::windows=debug in the compositor's environment,

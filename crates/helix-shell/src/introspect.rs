@@ -3,9 +3,9 @@
 //! the running apps and their windows, for tools written against GNOME
 //! (screen sharing and remote desktop tools, window pickers). Helix
 //! answers from the compositor's `org.helixdesktop.Windows` (the same
-//! windows `helixctl` shows), with GNOME's gate: callers of the user
-//! that are not in an app sandbox, or any of the user's callers while
-//! `org.gnome.shell development-tools` is on.
+//! windows `helixctl` shows), to callers of the user that are not in an
+//! app sandbox. Unlike GNOME Shell, `org.gnome.shell development-tools`
+//! does not let sandboxed apps in (helixdesktop/desktop#337).
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
