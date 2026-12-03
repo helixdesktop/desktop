@@ -1,0 +1,17 @@
+[package]
+name = "helixctl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "helixctl: inspect Helix's live windows (org.helixdesktop.Windows)"
+
+[[bin]]
+name = "helixctl"
+path = "src/main.rs"
+
+[dependencies]
+zbus.workspace = true
+tokio.workspace = true
+serde_json.workspace = true

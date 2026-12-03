@@ -29,7 +29,7 @@ policy() {
     chmod 644 "$2"
 }
 
-for b in helix-comp helix-shell helix-session helix-portals helix-bluetooth-sendto helix-extensions helix-agent; do
+for b in helix-comp helix-shell helix-session helix-portals helix-bluetooth-sendto helix-extensions helix-agent helixctl; do
     install -Dm755 "$bin/$b" "$dest/usr/bin/$b"
 done
 # helix-agent's man page and shell completions (data/completions is made by
@@ -38,6 +38,8 @@ done
 install -d "$dest/usr/share/man/man1"
 gzip -9n -c "$root/data/man/helix-agent.1" > "$dest/usr/share/man/man1/helix-agent.1.gz"
 chmod 644 "$dest/usr/share/man/man1/helix-agent.1.gz"
+gzip -9n -c "$root/data/man/helixctl.1" > "$dest/usr/share/man/man1/helixctl.1.gz"
+chmod 644 "$dest/usr/share/man/man1/helixctl.1.gz"
 install -Dm644 "$root/data/completions/helix-agent.bash" "$dest/usr/share/bash-completion/completions/helix-agent"
 install -Dm644 "$root/data/completions/_helix-agent" "$dest/usr/share/zsh/vendor-completions/_helix-agent"
 install -Dm644 "$root/data/completions/helix-agent.fish" "$dest/usr/share/fish/vendor_completions.d/helix-agent.fish"

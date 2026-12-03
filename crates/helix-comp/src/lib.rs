@@ -48,6 +48,7 @@ pub mod privacy_screen;
 pub mod rotation;
 pub mod screencast;
 pub mod wm_settings;
+pub mod windows;
 pub mod workspaces;
 pub mod xsettings;
 pub mod xauth;
@@ -233,6 +234,7 @@ impl CompositorServices {
             .serve_at(input_capture::OBJECT_PATH, input_capture::InputCapture { shared: captures.clone(), compositor: cast.clone() })?
             .serve_at(keyboard_monitor::OBJECT_PATH, keyboard_monitor::KeyboardMonitor { shared: keyboard_monitor.clone() })?
             .serve_at(keyboard_monitor::OBJECT_PATH, keyboard_monitor::PointerLocator { shared: keyboard_monitor.clone() })?
+            .serve_at(windows::OBJECT_PATH, windows::Windows { compositor: cast.clone() })?
             .build()
             .await?;
         own(&conn, idle_monitor::BUS_NAME).await?;
@@ -242,6 +244,9 @@ impl CompositorServices {
         own(&conn, input_capture::BUS_NAME).await?;
         if let Err(err) = own(&conn, keyboard_monitor::BUS_NAME).await {
             tracing::warn!(%err, "no keyboard monitor for screen readers");
+        }
+        if let Err(err) = own(&conn, windows::BUS_NAME).await {
+            tracing::warn!(%err, "no window inspection (helixctl)");
         }
         tracing::info!("IdleMonitor and DisplayConfig ready");
 

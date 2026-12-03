@@ -223,6 +223,7 @@ impl Helix {
                 let _ = reply.send(self.remote_request(session, request));
             }
             CastRequest::Capture(request) => self.capture_request(request),
+            CastRequest::Inspect(query) => self.inspect_query(query),
             CastRequest::LockKeys { reply } => {
                 let state = self.seat.get_keyboard().map(|k| k.modifier_state());
                 let _ = reply.send(state.map_or((false, false), |m| (m.caps_lock, m.num_lock)));

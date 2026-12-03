@@ -1295,6 +1295,7 @@ dependencies = [
  "reis",
  "roxmltree",
  "serde",
+ "serde_json",
  "smithay",
  "smithay-drm-extras",
  "tokio",
@@ -1494,6 +1495,15 @@ dependencies = [
  "png",
  "zbus",
  "zbus_xml",
+]
+
+[[package]]
+name = "helixctl"
+version = "0.8.0"
+dependencies = [
+ "serde_json",
+ "tokio",
+ "zbus",
 ]
 
 [[package]]

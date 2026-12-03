@@ -525,7 +525,7 @@ impl XdgActivationHandler for Helix {
         _token_data: XdgActivationTokenData,
         surface: WlSurface,
     ) {
-        self.activate_with_token(Some(token.as_str()), &surface);
+        self.activate_with_token(Some(token.as_str()), &surface, "xdg_activation_v1");
     }
 }
 

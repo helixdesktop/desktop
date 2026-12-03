@@ -80,6 +80,8 @@ pub enum CastRequest {
         request: crate::remote_desktop::RemoteRequest,
         reply: oneshot::Sender<Result<crate::remote_desktop::RemoteReply, crate::remote_desktop::RemoteError>>,
     },
+    /// A question about the windows (`org.helixdesktop.Windows`).
+    Inspect(crate::windows::Query),
 }
 
 #[derive(Debug)]

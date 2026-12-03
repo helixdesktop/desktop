@@ -47,12 +47,12 @@ pub fn count_commit(surface: &WlSurface) {
     });
 }
 
-fn commits(root: &WlSurface) -> (u64, Option<Instant>) {
+pub(super) fn commits(root: &WlSurface) -> (u64, Option<Instant>) {
     with_states(root, |states| states.data_map.get::<RefCell<Commits>>().map_or((0, None), |c| (c.borrow().count, c.borrow().last)))
 }
 
 /// Frame callbacks asked for and not answered yet, in `root`'s tree.
-fn callbacks_waiting(root: &WlSurface) -> usize {
+pub(super) fn callbacks_waiting(root: &WlSurface) -> usize {
     let mut n = 0;
     with_surface_tree_downward(
         root,

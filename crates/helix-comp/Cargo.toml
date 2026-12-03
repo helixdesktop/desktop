@@ -19,6 +19,7 @@ smithay-drm-extras.workspace = true
 helix-protocols = { workspace = true, features = ["server"] }
 libc.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 helix-settings.workspace = true
 helix-i18n.workspace = true
 helix-draw.workspace = true

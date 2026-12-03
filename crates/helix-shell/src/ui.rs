@@ -5752,6 +5752,7 @@ impl Dispatch<HelixWindowListV1, ()> for Ui {
         match event {
             helix_window_list_v1::Event::Window { id, app_id, title } => {
                 ui.windows.update(id, app_id, title);
+                let _ = ui.requests.send(UiRequest::WindowsChanged);
                 ui.request_shots();
                 ui.draw_overview();
                 ui.dock_update();
@@ -5766,6 +5767,7 @@ impl Dispatch<HelixWindowListV1, ()> for Ui {
                 ui.draw_switcher();
             }
             helix_window_list_v1::Event::Closed { id } => {
+                let _ = ui.requests.send(UiRequest::WindowsChanged);
                 ui.window_icons.remove(&id);
                 ui.window_geometry.remove(&id);
                 ui.window_state.remove(&id);
@@ -5798,6 +5800,7 @@ impl Dispatch<HelixWindowListV1, ()> for Ui {
             }
             helix_window_list_v1::Event::Focused { id } => {
                 ui.windows.focus(id);
+                let _ = ui.requests.send(UiRequest::WindowsChanged);
                 ui.dock_update();
                 if id != 0 && crate::input_sources::per_window() {
                     let active = crate::input_sources::active();

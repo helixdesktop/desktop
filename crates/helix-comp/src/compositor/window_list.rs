@@ -35,6 +35,37 @@ pub struct WindowList {
     sent_state: HashMap<u32, u32>,
     /// Who shows each window (process, accessibility names), as last sent.
     sent_client: HashMap<u32, ClientInfo>,
+    /// Ids of windows the shell is not told about (override-redirect,
+    /// splash screens…), for `helixctl` (`org.helixdesktop.Windows`); from
+    /// the same count, and kept if the window is listed later.
+    pub(super) unlisted_ids: Vec<(Window, u32)>,
+}
+
+/// Why the shell is not told about `window` (overview, dash, switcher),
+/// if it is not.
+pub fn unlisted_because(window: &Window) -> Option<&'static str> {
+    if is_override_redirect(window) {
+        return Some("override-redirect");
+    }
+    // X11 helper windows that ask to stay out of taskbars
+    // (`_NET_WM_STATE_SKIP_TASKBAR`) are left out of the window list, as
+    // GNOME Shell does.
+    if window.x11_surface().is_some_and(|x| x.is_skip_taskbar()) {
+        return Some("_NET_WM_STATE_SKIP_TASKBAR");
+    }
+    // Nor splash screens, notifications and docks (#168).
+    if window.x11_surface().is_some_and(|x| super::xwayland::x11_kind(x) != super::xwayland::X11Kind::App) {
+        return Some("not an app window (a splash screen, notification, dock, menu or tooltip)");
+    }
+    None
+}
+
+impl WindowList {
+    /// The next window id.
+    fn take_id(&mut self) -> u32 {
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        self.next_id
+    }
 }
 
 /// A window's process (0: unknown) and its accessibility bus name and
@@ -99,13 +130,7 @@ impl Helix {
             .rev()
             .chain(self.minimized_windows())
             .chain(self.workspaces.parked())
-            .filter(|w| !is_override_redirect(w))
-            // X11 helper windows that ask to stay out of taskbars
-            // (`_NET_WM_STATE_SKIP_TASKBAR`) are left out of the window
-            // list (overview, dash, switcher), as GNOME Shell does.
-            .filter(|w| !w.x11_surface().is_some_and(|x| x.is_skip_taskbar()))
-            // Nor splash screens, notifications and docks (#168).
-            .filter(|w| !w.x11_surface().is_some_and(|x| super::xwayland::x11_kind(x) != super::xwayland::X11Kind::App))
+            .filter(|w| unlisted_because(w).is_none())
             .cloned()
             .collect();
         let list = &mut self.window_list;
@@ -116,9 +141,36 @@ impl Helix {
                 let id = match list.ids.iter().find(|(known, _)| *known == w) {
                     Some((_, id)) => *id,
                     None => {
-                        list.next_id = list.next_id.wrapping_add(1).max(1);
-                        list.ids.push((w.clone(), list.next_id));
-                        list.next_id
+                        // Known to `helixctl` already: the same id.
+                        let id = match list.unlisted_ids.iter().position(|(known, _)| *known == w) {
+                            Some(i) => list.unlisted_ids.remove(i).1,
+                            None => list.take_id(),
+                        };
+                        list.ids.push((w.clone(), id));
+                        id
+                    }
+                };
+                (id, w)
+            })
+            .collect()
+    }
+
+    /// Every window with its id (as the shell knows it, if listed),
+    /// topmost first: the shown ones (override-redirect windows too), then
+    /// the minimized ones, then those on other workspaces.
+    pub fn windows_with_ids(&mut self) -> Vec<(u32, Window)> {
+        let listed = self.listed_windows();
+        let all: Vec<Window> = self.space.elements().rev().chain(self.minimized_windows()).chain(self.workspaces.parked()).cloned().collect();
+        let list = &mut self.window_list;
+        list.unlisted_ids.retain(|(w, _)| all.contains(w) && !listed.iter().any(|(_, l)| l == w));
+        all.into_iter()
+            .map(|w| {
+                let id = match listed.iter().find(|(_, l)| *l == w).map(|(id, _)| *id).or_else(|| list.unlisted_ids.iter().find(|(u, _)| *u == w).map(|(_, id)| *id)) {
+                    Some(id) => id,
+                    None => {
+                        let id = list.take_id();
+                        list.unlisted_ids.push((w.clone(), id));
+                        id
                     }
                 };
                 (id, w)
@@ -294,6 +346,7 @@ impl Helix {
             Some(window) => {
                 tracing::debug!(id, "activating window for the shell");
                 self.focus_window(&window);
+                self.note_activation(&window, "the shell", "granted".to_owned());
                 self.report_activation_later(&window);
                 self.sync_window_list();
             }
