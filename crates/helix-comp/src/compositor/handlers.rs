@@ -243,9 +243,14 @@ impl WaylandDndGrabHandler for Helix {
     }
 }
 /// A drag ended (dropped or cancelled): an X11 app's drag lets go of its
-/// drop window (#191).
+/// drop window (#191). A drop its target took is a user interaction with
+/// the target's app, for activation (#329).
 impl DndGrabHandler for Helix {
-    fn dropped(&mut self, _target: Option<smithay::input::dnd::DndTarget<'_, Self>>, _validated: bool, _seat: Seat<Self>, _location: smithay::utils::Point<f64, smithay::utils::Logical>) {
+    fn dropped(&mut self, target: Option<smithay::input::dnd::DndTarget<'_, Self>>, validated: bool, _seat: Seat<Self>, _location: smithay::utils::Point<f64, smithay::utils::Logical>) {
+        let taken_by = target.filter(|_| validated).and_then(|t| t.into_inner().surface().map(std::borrow::Cow::into_owned));
+        if let Some(surface) = taken_by {
+            self.note_drop(&surface);
+        }
         self.drag_grab_ended();
     }
 

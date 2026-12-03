@@ -51,6 +51,10 @@ pub struct WmState {
     /// The latest press each app got: a granted activation token is
     /// refused once the user pressed in another app (`activation.rs`).
     pub presses: super::activation::Presses<smithay::reexports::wayland_server::backend::ClientId>,
+    /// The latest drag dropped on an app that took it, until that app
+    /// activates a window or the user presses again: the app's
+    /// activation soon after is granted (`activation.rs`, #329).
+    pub dropped: Option<super::activation::Dropped>,
 }
 
 /// Which corner a modifier resize at `pos` moves: the window quarter the

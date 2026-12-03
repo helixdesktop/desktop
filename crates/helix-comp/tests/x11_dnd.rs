@@ -521,6 +521,33 @@ fn wayland_drop_on_x11(session: &mut HeadlessSession, how: Target, types: &[(&st
     (saw, conn, window, app)
 }
 
+/// #329: a drop is a user interaction with the app that takes it. The
+/// X11 app dropped on asks to be activated right after
+/// (`_NET_ACTIVE_WINDOW`, from an app), though the user's press went to
+/// the Wayland source: its window gets focus.
+#[test]
+fn an_x11_window_dropped_on_may_activate_right_after() {
+    // With the test as the shell: Helix keeps its window list (by which
+    // it finds the X11 window) only for a shell.
+    let env = vec![("RUST_LOG".to_owned(), "info,helix_comp=debug".to_owned())];
+    let Some((mut session, mut shell)) = common::xwm::session_with_shell_env("x11-drop-activates", env) else { return };
+    let (saw, _conn, window, mut app) = wayland_drop_on_x11(&mut session, Target::default(), &[("text/plain;charset=utf-8", DATA)]);
+    served(&mut app, &saw, |s| matches!(s, TargetSaw::Dropped(_)), "the X11 window was never dropped on");
+    let wm = common::xwm::X::new(&session);
+    assert_ne!(wm.active(), Some(window), "the X11 window had focus before asking");
+    wm.activate(window, 1, 0);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while wm.active() != Some(window) {
+        assert!(Instant::now() < deadline, "the X11 window dropped on did not get focus: {}", session.log());
+        app.roundtrip();
+        shell.roundtrip();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let log = session.log();
+    assert!(log.contains("activation granted after a drop"), "{log}");
+    assert!(!log.contains("activation refused"), "{log}");
+}
+
 /// X115 (W77): an X11 target that takes nothing from the drop ends the
 /// drag with XdndFinished (performed false); one from another window
 /// before it is ignored, and the source stays until the real one.
