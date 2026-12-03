@@ -109,6 +109,10 @@ pub enum PickMode {
     Point,
     /// Click a window (`PickWindow`).
     Window,
+    /// Click or tap a window to inspect it (`helixctl pick`,
+    /// `org.helixdesktop.WindowPick`): as [`Self::Window`], answered with
+    /// the point.
+    Inspect,
     /// The capture overlay (helixdesktop/spec
     /// `org.helixdesktop.Screenshot.md`, "Capture overlay"): its toolbar
     /// starting on `kind`, with Record chosen or not, whether recording
@@ -937,6 +941,32 @@ impl WindowPicker {
                 Err(CaptureError::NoWindow) => continue,
                 Err(_) => return Ok((false, String::new())),
             }
+        }
+    }
+}
+
+/// The window pick of `helixctl pick` (helixdesktop/spec
+/// `org.helixdesktop.Windows.md`, "Picking"): the compositor's
+/// `org.helixdesktop.Windows.PickWindow` asks; the user clicks or taps a
+/// window (or moves a point with the arrows and presses Enter), and the
+/// point goes back for the compositor to tell which window is there.
+/// Escape or a right click cancels. Only the compositor may ask.
+pub struct WindowPick {
+    pub screens: Screens,
+}
+
+/// The bus name of the compositor's `org.helixdesktop.Windows`.
+pub const WINDOWS_BUS_NAME: &str = "org.helixdesktop.Windows";
+
+#[interface(name = "org.helixdesktop.WindowPick")]
+impl WindowPick {
+    /// The point picked, in layout coordinates.
+    async fn pick_point(&self, #[zbus(header)] header: Header<'_>, #[zbus(connection)] conn: &Connection) -> fdo::Result<(i32, i32)> {
+        crate::caller::require_owner(conn, &header, &[WINDOWS_BUS_NAME]).await?;
+        match self.screens.pick(PickMode::Inspect).await {
+            Picked::Point(x, y) => Ok((x, y)),
+            Picked::Busy => Err(fdo::Error::Failed("another selection is in progress".into())),
+            _ => Err(fdo::Error::Failed(CANCELLED.into())),
         }
     }
 }

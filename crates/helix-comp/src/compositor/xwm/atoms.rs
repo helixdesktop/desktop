@@ -19,6 +19,43 @@ impl Atoms {
         ]
         .contains(&atom)
     }
+
+    /// The name of `atom`, if it is one of the window types, states and
+    /// protocols Helix knows (for `helixctl`; the window manager never
+    /// asks the X server, #249).
+    pub fn name_of(&self, atom: u32) -> Option<&'static str> {
+        let known = [
+            (self._NET_WM_WINDOW_TYPE_DESKTOP, "_NET_WM_WINDOW_TYPE_DESKTOP"),
+            (self._NET_WM_WINDOW_TYPE_DOCK, "_NET_WM_WINDOW_TYPE_DOCK"),
+            (self._NET_WM_WINDOW_TYPE_TOOLBAR, "_NET_WM_WINDOW_TYPE_TOOLBAR"),
+            (self._NET_WM_WINDOW_TYPE_MENU, "_NET_WM_WINDOW_TYPE_MENU"),
+            (self._NET_WM_WINDOW_TYPE_UTILITY, "_NET_WM_WINDOW_TYPE_UTILITY"),
+            (self._NET_WM_WINDOW_TYPE_SPLASH, "_NET_WM_WINDOW_TYPE_SPLASH"),
+            (self._NET_WM_WINDOW_TYPE_DIALOG, "_NET_WM_WINDOW_TYPE_DIALOG"),
+            (self._NET_WM_WINDOW_TYPE_DROPDOWN_MENU, "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU"),
+            (self._NET_WM_WINDOW_TYPE_POPUP_MENU, "_NET_WM_WINDOW_TYPE_POPUP_MENU"),
+            (self._NET_WM_WINDOW_TYPE_TOOLTIP, "_NET_WM_WINDOW_TYPE_TOOLTIP"),
+            (self._NET_WM_WINDOW_TYPE_NOTIFICATION, "_NET_WM_WINDOW_TYPE_NOTIFICATION"),
+            (self._NET_WM_WINDOW_TYPE_COMBO, "_NET_WM_WINDOW_TYPE_COMBO"),
+            (self._NET_WM_WINDOW_TYPE_DND, "_NET_WM_WINDOW_TYPE_DND"),
+            (self._NET_WM_WINDOW_TYPE_NORMAL, "_NET_WM_WINDOW_TYPE_NORMAL"),
+            (self._NET_WM_STATE_MODAL, "_NET_WM_STATE_MODAL"),
+            (self._NET_WM_STATE_MAXIMIZED_VERT, "_NET_WM_STATE_MAXIMIZED_VERT"),
+            (self._NET_WM_STATE_MAXIMIZED_HORZ, "_NET_WM_STATE_MAXIMIZED_HORZ"),
+            (self._NET_WM_STATE_SKIP_TASKBAR, "_NET_WM_STATE_SKIP_TASKBAR"),
+            (self._NET_WM_STATE_SKIP_PAGER, "_NET_WM_STATE_SKIP_PAGER"),
+            (self._NET_WM_STATE_HIDDEN, "_NET_WM_STATE_HIDDEN"),
+            (self._NET_WM_STATE_FULLSCREEN, "_NET_WM_STATE_FULLSCREEN"),
+            (self._NET_WM_STATE_ABOVE, "_NET_WM_STATE_ABOVE"),
+            (self._NET_WM_STATE_DEMANDS_ATTENTION, "_NET_WM_STATE_DEMANDS_ATTENTION"),
+            (self._NET_WM_STATE_FOCUSED, "_NET_WM_STATE_FOCUSED"),
+            (self.WM_DELETE_WINDOW, "WM_DELETE_WINDOW"),
+            (self.WM_TAKE_FOCUS, "WM_TAKE_FOCUS"),
+            (self._NET_WM_PING, "_NET_WM_PING"),
+            (self._NET_WM_SYNC_REQUEST, "_NET_WM_SYNC_REQUEST"),
+        ];
+        known.into_iter().find(|(a, _)| *a == atom).map(|(_, name)| name)
+    }
 }
 
 x11rb::atom_manager! {
@@ -52,6 +89,7 @@ x11rb::atom_manager! {
         _NET_SUPPORTING_WM_CHECK,
         _NET_WM_NAME,
         _NET_WM_PID,
+        _NET_STARTUP_ID,
         _NET_WM_PING,
         _NET_WM_SYNC_REQUEST,
         _NET_WM_SYNC_REQUEST_COUNTER,

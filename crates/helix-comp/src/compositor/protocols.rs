@@ -318,6 +318,23 @@ impl Helix {
         }
     }
 
+    /// What the surfaces of the window with root surface `root` inhibit,
+    /// for `helixctl`: idling (`zwp_idle_inhibitor_v1`; only while shown),
+    /// and Helix's and the shell's shortcuts
+    /// (`zwp_keyboard_shortcuts_inhibitor_v1`).
+    pub(super) fn inhibitors_of(&self, root: &WlSurface) -> serde_json::Value {
+        let idle = self.protocols.idle_inhibitors.iter().filter(|s| s.is_alive() && root_of(s) == *root).collect::<Vec<_>>();
+        let idle = (!idle.is_empty()).then(|| if idle.iter().any(|s| self.surface_shown(s)) { "inhibiting" } else { "not shown: not inhibiting" });
+        let shortcuts = self.protocols.shortcut_inhibits.iter().find(|e| e.inhibitor.wl_surface().is_alive() && root_of(e.inhibitor.wl_surface()) == *root).map(|e| match (e.allowed, e.inhibitor.is_active()) {
+            (None, _) => "asking the user",
+            (Some(false), _) => "denied",
+            (Some(true), true) => "active",
+            (Some(true), false) => "allowed (active while focused)",
+        });
+        let xwayland_grab = self.protocols.xwayland_grab.as_ref().is_some_and(|s| s.is_alive() && root_of(s) == *root);
+        serde_json::json!({ "idle": idle, "shortcuts": shortcuts, "xwayland_keyboard_grab": xwayland_grab })
+    }
+
     /// Do Helix's and the shell's shortcuts go to the focused app now?
     pub fn shortcuts_inhibited(&self) -> bool {
         use smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitorSeat;

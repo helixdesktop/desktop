@@ -1,0 +1,261 @@
+'\" t
+.\" helixctl(1), helixdesktop/spec contracts/dbus/org.helixdesktop.Windows.md
+.TH HELIXCTL 1 "2026-12" "Helix" "User Commands"
+.SH NAME
+helixctl \- inspect the windows of a Helix session
+.SH SYNOPSIS
+.B helixctl
+.RB [ \-\-json ]
+.I COMMAND
+.RI [ ARGS ]
+.SH DESCRIPTION
+.B helixctl
+shows Helix's live windows: what each app asked for (its Wayland requests or
+X11 properties) and what Helix decided (geometry, workspace, stacking, focus,
+the frame, and which moves are allowed and why). It is meant for finding out
+why a window behaves as it does, as
+.BR xprop (1)
+does on X11. It is a thin client of the compositor's D-Bus interface
+.BR org.helixdesktop.Windows ,
+which decides who may look.
+.PP
+Window titles are shown; window contents and the clipboard never are.
+.SH COMMANDS
+.TP
+.B windows
+Every window, topmost first, as a table, after a line that says which X11
+window manager runs: Helix's own (with
+.BR HELIX_XWM=helix )
+or Smithay's. Columns: the window's id, its kind
+.RB ( wayland ,
+or
+.BI x11/ manager\fR,
+with
+.B OR
+for override-redirect windows such as menus), state flags, who draws the
+frame
+.RB ( helix ,
+.B client
+or
+.BR none ),
+its geometry
+.RI ( width x height + x + y ),
+its workspace, its app and its title. Flags:
+.B F
+focused,
+.B M
+minimized,
+.B W
+on another workspace,
+.B A
+always on top,
+.B !
+wants attention,
+.B H
+not in the shell's lists (menus, tooltips, splash screens), then
+.BR max ,
+.BR full ,
+.B left
+or
+.B right
+when maximized, full screen or tiled.
+.TP
+.BR window " [\fIID\fR]"
+All of one window's properties, as
+.I key value
+lines (nested keys joined with dots). The id is the one
+.B windows
+lists, in decimal or
+.BR 0x \-prefixed
+hex; without one, the focused window.
+.TP
+.B active
+The focused window's properties.
+.TP
+.B pick
+Click or tap a window, then show its properties. The arrow keys move the
+point and Enter picks; Escape or a right click cancels. Needs Helix's shell.
+.TP
+.B outputs
+The monitors: name, layout geometry, scale, mode, primary.
+.TP
+.B workspaces
+How many workspaces there are and which is active.
+.TP
+.B info
+The compositor: its version and backend, which X11 window manager runs, and
+Xwayland's display and scale.
+.SH OPTIONS
+.TP
+.BR \-\-json ", " \-j
+Print the compositor's JSON instead of text. This is the stable format: keys
+are only added. With
+.BR \-\-watch ,
+one JSON object per line, each time the window changes.
+.TP
+.BR \-\-watch ", " \-w
+With
+.BR window ,
+.B active
+or
+.BR pick :
+show the window, then a line for each property that changes, until the
+window goes away or Ctrl+C.
+.TP
+.BI \-\-interval " MS"
+How often
+.B \-\-watch
+looks, in milliseconds (default 250).
+.TP
+.B \-\-all
+With
+.BR \-\-watch ,
+also show properties that change all the time (commit counts, how long ago
+things happened).
+.TP
+.BR \-h ", " \-\-help
+Show a summary of commands and options.
+.TP
+.BR \-V ", " \-\-version
+Show helixctl's version.
+.SH PROPERTIES
+Each window has, among others:
+.BR id ,
+.BR title ,
+.BR app_id ,
+.B desktop_file
+(the app's desktop file as the shell matches it),
+.BR pid ,
+.B sandboxed
+(Flatpak or snap),
+.B kind
+.RB ( wayland " or " x11 ),
+.B listed
+and
+.BR unlisted_because ,
+.B parent
+and
+.BR modal ,
+.BR geometry ,
+.BR physical_geometry ,
+.BR output ,
+.BR scale ,
+.BR workspace ,
+.B stacking
+(0 is the top),
+.BR focused ,
+.BR minimized ,
+.BR taken_over ,
+.BR always_on_top ,
+.BR frame " (" drawn_by ", " why ),
+.B actions
+.RB ( move ,
+.B resize
+and
+.BR window_menu ,
+each with
+.BR allowed ,
+the ways it can be done, and
+.B why_not
+when it cannot),
+.B inhibitors
+(idle, keyboard shortcuts, Xwayland keyboard grabs),
+.B activations
+(the latest requests to focus the window: how, and whether they were
+granted),
+.B icon
+and
+.B surface
+(buffer size, scale and transform, viewport, subsurfaces, commits).
+.PP
+Wayland windows also have
+.BR wayland :
+the decoration mode, parent, minimum and maximum size, window geometry, the
+last configure sent and acknowledged, and the toplevel states.
+.PP
+X11 windows also have
+.BR x11 :
+the X window id,
+.BR window_manager ,
+.BR override_redirect ,
+.BR managed ,
+.BR mapped ,
+.BR wm_class ,
+.BR wm_transient_for ,
+.BR net_wm_pid ,
+.BR net_wm_window_type ,
+.BR net_wm_state ,
+.BR wm_normal_hints ,
+.BR motif_wm_hints ,
+.BR wm_protocols ,
+.BR net_startup_id ,
+.BR wm_hints ,
+.BR gtk_frame_extents ,
+and with Helix's own window manager
+.BR sync_request .
+They are the values the window manager keeps, as the app last wrote them;
+Smithay's window manager keeps fewer (its
+.B wm_protocols
+lists only
+.B WM_TAKE_FOCUS
+and
+.BR _NET_WM_SYNC_REQUEST ).
+.SH ACCESS
+Only the session's user may look, and only from outside an app sandbox
+(Flatpak, snap), unless
+.B org.gnome.shell development-tools
+is on, as in GNOME Shell. Others get
+.BR org.freedesktop.DBus.Error.AccessDenied .
+GNOME's own
+.B org.gnome.Shell.Introspect
+interface, which Helix's shell serves for tools written against GNOME, has
+the same rule.
+.SH ENVIRONMENT
+.TP
+.B DBUS_SESSION_BUS_ADDRESS
+The session bus to ask.
+.PP
+With
+.B RUST_LOG=helix_comp::windows=debug
+in the compositor's environment, each window's properties are also logged
+when it is mapped.
+.SH EXIT STATUS
+.TP
+.B 0
+Done.
+.TP
+.B 1
+Failed (no such window, no compositor on the bus, ...).
+.TP
+.B 2
+Usage error.
+.TP
+.B 3
+Not allowed.
+.TP
+.B 4
+The pick was cancelled.
+.SH EXAMPLES
+Why does this X11 app have no title bar?
+.PP
+.RS
+.EX
+$ helixctl pick
+Click or tap a window (Esc cancels)…
+\&...
+  frame.drawn_by                      "client"
+  frame.why                           "_MOTIF_WM_HINTS asks for no decorations"
+\&...
+.EE
+.RE
+.PP
+Follow what an app does to its window:
+.PP
+.RS
+.EX
+$ helixctl window 12 \-\-watch
+.EE
+.RE
+.SH SEE ALSO
+.BR xprop (1),
+.BR helix-agent (1)

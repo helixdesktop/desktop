@@ -102,6 +102,7 @@ fn fake_recorder(log: Arc<Mutex<Vec<String>>>) -> mpsc::UnboundedSender<CastRequ
                     let _ = reply.send((window == 7).then_some((800, 600)));
                 }
                 CastRequest::Stop { stream } => log.lock().unwrap().push(format!("stop {stream}")),
+                CastRequest::Inspect(_) => {}
                 CastRequest::Input(input) => log.lock().unwrap().push(format!("input {input:?}")),
                 CastRequest::ConnectEis { reply, .. } => {
                     let _ = reply.send(Err("no EIS here".into()));

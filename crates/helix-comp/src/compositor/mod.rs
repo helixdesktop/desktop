@@ -65,6 +65,7 @@ pub mod xwm;
 mod xsettings;
 mod x11_ewmh;
 mod input_capture;
+mod inspect;
 
 use std::ffi::OsString;
 use std::sync::Arc;
@@ -290,6 +291,8 @@ pub struct Helix {
     pub hdr_test: Option<hdr::HdrPass>,
     /// What the shell knows about open windows.
     pub window_list: window_list::WindowList,
+    /// What only `helixctl` needs remembered (`inspect.rs`).
+    pub inspect: inspect::InspectState,
     /// Screen captures asked for by the shell.
     pub captures: capture::Captures,
     /// Agent Access's synthetic input runs.
@@ -464,6 +467,7 @@ impl Helix {
             animations: Default::default(),
             hdr_test: std::env::var_os("HELIX_TEST_HDR").map(|_| Default::default()),
             window_list: Default::default(),
+            inspect: Default::default(),
             captures: Default::default(),
             agent_input: Default::default(),
             workspaces: Default::default(),

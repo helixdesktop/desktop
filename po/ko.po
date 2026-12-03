@@ -4190,6 +4190,10 @@ msgstr ""
 msgid "Click, or arrows and Enter, to pick a color · Esc to cancel"
 msgstr "클릭하거나 화살표와 Enter로 색 선택 · Esc로 취소"
 
+#: crates/helix-shell/src/ui/capture.rs
+msgid "Click a window, or arrows and Enter, to inspect it · Esc to cancel"
+msgstr "창을 클릭하거나 화살표와 Enter로 검사 · Esc로 취소"
+
 #: crates/helix-shell/src/ui/capture.rs:304
 msgid "Click a window, or arrows and Enter, to capture it · Esc to cancel"
 msgstr "창을 클릭하거나 화살표와 Enter로 캡처 · Esc로 취소"

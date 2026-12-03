@@ -107,6 +107,7 @@ fn fake_compositor(log: Arc<Mutex<Vec<String>>>) -> mpsc::UnboundedSender<CastRe
                 CastRequest::EndRemote { session } => log.lock().unwrap().push(format!("end remote {session}")),
                 CastRequest::Capture(request) => log.lock().unwrap().push(format!("capture {request:?}")),
                 CastRequest::Stop { stream } => log.lock().unwrap().push(format!("stop {stream}")),
+                CastRequest::Inspect(_) => log.lock().unwrap().push("inspect".into()),
                 CastRequest::LockKeys { reply } => {
                     let _ = reply.send((true, false));
                 }

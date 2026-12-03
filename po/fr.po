@@ -4302,6 +4302,10 @@ msgid "Click, or arrows and Enter, to pick a color · Esc to cancel"
 msgstr ""
 "Cliquez, ou flèches et Entrée, pour choisir une couleur · Échap pour annuler"
 
+#: crates/helix-shell/src/ui/capture.rs
+msgid "Click a window, or arrows and Enter, to inspect it · Esc to cancel"
+msgstr "Cliquez sur une fenêtre, ou flèches et Entrée, pour l’inspecter · Échap pour annuler"
+
 #: crates/helix-shell/src/ui/capture.rs:304
 msgid "Click a window, or arrows and Enter, to capture it · Esc to cancel"
 msgstr ""

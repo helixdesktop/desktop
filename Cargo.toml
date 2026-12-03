@@ -13,6 +13,7 @@ members = [
     "crates/helix-portals",
     "crates/helix-protocols",
     "crates/helix-test-support",
+    "crates/helixctl",
     "tests/contract",
 ]
 exclude = ["vendor"]

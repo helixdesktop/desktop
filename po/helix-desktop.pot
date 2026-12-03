@@ -1489,9 +1489,9 @@ msgstr ""
 
 #: crates/helix-agent/src/read.rs:287 crates/helix-agent/src/read.rs:302
 #: crates/helix-portals/src/dynamic_launcher.rs:154
-#: crates/helix-shell/src/ui/file_chooser.rs:1256
-#: crates/helix-shell/src/ui/file_chooser.rs:1331
-#: crates/helix-shell/src/ui/file_chooser.rs:1734
+#: crates/helix-shell/src/ui/file_chooser.rs:1241
+#: crates/helix-shell/src/ui/file_chooser.rs:1316
+#: crates/helix-shell/src/ui/file_chooser.rs:1719
 msgid "Name"
 msgstr ""
 
@@ -1541,19 +1541,19 @@ msgid "No files."
 msgstr ""
 
 #: crates/helix-agent/src/read.rs:354
-#: crates/helix-shell/src/ui/file_chooser.rs:1334
-#: crates/helix-shell/src/ui/file_chooser.rs:1706
-#: crates/helix-shell/src/ui/file_chooser.rs:1711
+#: crates/helix-shell/src/ui/file_chooser.rs:1319
+#: crates/helix-shell/src/ui/file_chooser.rs:1691
+#: crates/helix-shell/src/ui/file_chooser.rs:1696
 msgid "Location"
 msgstr ""
 
 #: crates/helix-agent/src/read.rs:354
-#: crates/helix-shell/src/ui/file_chooser.rs:1333
+#: crates/helix-shell/src/ui/file_chooser.rs:1318
 msgid "Modified"
 msgstr ""
 
 #: crates/helix-agent/src/read.rs:354
-#: crates/helix-shell/src/ui/file_chooser.rs:1335
+#: crates/helix-shell/src/ui/file_chooser.rs:1320
 msgid "Type"
 msgstr ""
 
@@ -1669,25 +1669,25 @@ msgid "Username"
 msgstr ""
 
 #: crates/helix-greeter/src/atspi.rs:79 crates/helix-greeter/src/paint.rs:479
-#: crates/helix-shell/src/ui/file_chooser.rs:1707
+#: crates/helix-shell/src/ui/file_chooser.rs:1692
 #: crates/helix-shell/src/ui/window_menu.rs:454
 msgid "Back"
 msgstr ""
 
 #: crates/helix-greeter/src/atspi.rs:91 crates/helix-greeter/src/paint.rs:496
-#: crates/helix-shell/src/ui.rs:5719 crates/helix-shell/src/ui/lock.rs:505
+#: crates/helix-shell/src/ui.rs:5736 crates/helix-shell/src/ui/lock.rs:505
 #: crates/helix-shell/src/ui/lock.rs:587
 msgid "Power Off…"
 msgstr ""
 
 #: crates/helix-greeter/src/atspi.rs:91 crates/helix-greeter/src/paint.rs:496
-#: crates/helix-shell/src/ui.rs:5716 crates/helix-shell/src/ui/lock.rs:505
+#: crates/helix-shell/src/ui.rs:5733 crates/helix-shell/src/ui/lock.rs:505
 #: crates/helix-shell/src/ui/lock.rs:586
 msgid "Restart…"
 msgstr ""
 
 #: crates/helix-greeter/src/atspi.rs:97 crates/helix-greeter/src/paint.rs:504
-#: crates/helix-shell/src/ui.rs:1345 crates/helix-shell/src/ui/lock.rs:185
+#: crates/helix-shell/src/ui.rs:1352 crates/helix-shell/src/ui/lock.rs:185
 #: crates/helix-shell/src/ui/lock.rs:186 crates/helix-shell/src/ui/lock.rs:589
 msgid "Restart"
 msgstr ""
@@ -1698,7 +1698,7 @@ msgid "Restart this computer?"
 msgstr ""
 
 #: crates/helix-greeter/src/atspi.rs:98 crates/helix-greeter/src/paint.rs:505
-#: crates/helix-shell/src/ui.rs:1344 crates/helix-shell/src/ui/lock.rs:187
+#: crates/helix-shell/src/ui.rs:1351 crates/helix-shell/src/ui/lock.rs:187
 #: crates/helix-shell/src/ui/lock.rs:188 crates/helix-shell/src/ui/lock.rs:590
 msgid "Power Off"
 msgstr ""
@@ -1716,7 +1716,7 @@ msgstr ""
 #: crates/helix-shell/src/bluetooth_agent.rs:104
 #: crates/helix-shell/src/bluetooth_agent.rs:165
 #: crates/helix-shell/src/keyring_prompt.rs:85
-#: crates/helix-shell/src/lib.rs:1527 crates/helix-shell/src/lib.rs:1615
+#: crates/helix-shell/src/lib.rs:1541 crates/helix-shell/src/lib.rs:1629
 #: crates/helix-shell/src/mount_handler.rs:125
 #: crates/helix-shell/src/mount_handler.rs:139
 #: crates/helix-shell/src/mount_handler.rs:174
@@ -1726,16 +1726,16 @@ msgstr ""
 #: crates/helix-shell/src/obex.rs:500 crates/helix-shell/src/obex.rs:548
 #: crates/helix-shell/src/polkit.rs:236 crates/helix-shell/src/polkit.rs:327
 #: crates/helix-shell/src/portal_dialog.rs:122
-#: crates/helix-shell/src/run_dialog.rs:184 crates/helix-shell/src/ui.rs:1378
-#: crates/helix-shell/src/ui.rs:1381 crates/helix-shell/src/ui.rs:3413
-#: crates/helix-shell/src/ui/agent_question.rs:192
+#: crates/helix-shell/src/run_dialog.rs:184 crates/helix-shell/src/ui.rs:1385
+#: crates/helix-shell/src/ui.rs:1388 crates/helix-shell/src/ui.rs:3430
+#: crates/helix-shell/src/ui/agent_question.rs:188
 #: crates/helix-shell/src/ui/atspi.rs:945
-#: crates/helix-shell/src/ui/file_chooser.rs:1622
-#: crates/helix-shell/src/ui/file_chooser.rs:1675
-#: crates/helix-shell/src/ui/file_chooser.rs:1701
-#: crates/helix-shell/src/ui/file_chooser.rs:1795
+#: crates/helix-shell/src/ui/file_chooser.rs:1607
+#: crates/helix-shell/src/ui/file_chooser.rs:1660
+#: crates/helix-shell/src/ui/file_chooser.rs:1686
+#: crates/helix-shell/src/ui/file_chooser.rs:1780
 #: crates/helix-shell/src/ui/lock.rs:220 crates/helix-shell/src/ui/lock.rs:588
-#: crates/helix-shell/src/ui/prompt.rs:604
+#: crates/helix-shell/src/ui/prompt.rs:596
 #: crates/helix-shell/src/vpn_secrets.rs:195
 msgid "Cancel"
 msgstr ""
@@ -1819,7 +1819,7 @@ msgstr ""
 #: crates/helix-shell/src/bluetooth_agent.rs:170
 #: crates/helix-shell/src/bluetooth_agent.rs:175
 #: crates/helix-shell/src/geoclue_agent.rs:115
-#: crates/helix-shell/src/ui.rs:1386 crates/helix-shell/src/ui.rs:1393
+#: crates/helix-shell/src/ui.rs:1393 crates/helix-shell/src/ui.rs:1400
 #: crates/helix-shell/src/ui/agent_prompt.rs:68
 msgid "Allow"
 msgstr ""
@@ -1830,7 +1830,7 @@ msgstr ""
 #: crates/helix-shell/src/bluetooth_agent.rs:170
 #: crates/helix-shell/src/bluetooth_agent.rs:175
 #: crates/helix-shell/src/geoclue_agent.rs:116
-#: crates/helix-shell/src/ui.rs:1385 crates/helix-shell/src/ui.rs:1392
+#: crates/helix-shell/src/ui.rs:1392 crates/helix-shell/src/ui.rs:1399
 #: crates/helix-shell/src/ui/agent_prompt.rs:62
 #: crates/helix-shell/src/ui/agent_prompt.rs:68
 msgid "Deny"
@@ -1844,8 +1844,8 @@ msgstr ""
 msgid "Name: {real} ({user})"
 msgstr ""
 
-#: crates/helix-portals/src/dialogs.rs:181 crates/helix-shell/src/ui.rs:3420
-#: crates/helix-shell/src/ui.rs:3421 crates/helix-shell/src/ui.rs:3423
+#: crates/helix-portals/src/dialogs.rs:181 crates/helix-shell/src/ui.rs:3437
+#: crates/helix-shell/src/ui.rs:3438 crates/helix-shell/src/ui.rs:3440
 #: crates/helix-shell/src/ui/atspi.rs:946
 msgid "Share"
 msgstr ""
@@ -2017,7 +2017,7 @@ msgid "The number of copies must be 1 to 999."
 msgstr ""
 
 #: crates/helix-portals/src/screenshot.rs:86
-#: crates/helix-shell/src/screenshot.rs:766
+#: crates/helix-shell/src/screenshot.rs:770
 msgid "Screenshot From {stamp}.png"
 msgstr ""
 
@@ -2158,7 +2158,7 @@ msgid "This code is not valid."
 msgstr ""
 
 #: crates/helix-shell/src/bluetooth_agent.rs:124
-#: crates/helix-shell/src/lib.rs:1341 crates/helix-shell/src/obex.rs:478
+#: crates/helix-shell/src/lib.rs:1350 crates/helix-shell/src/obex.rs:478
 #: crates/helix-shell/src/panel_layout.rs:221
 #: crates/helix-shell/src/ui/quick.rs:405
 msgid "Bluetooth"
@@ -2430,7 +2430,7 @@ msgstr ""
 #: crates/helix-shell/src/file_chooser.rs:334
 #: crates/helix-shell/src/ui/atspi.rs:774
 #: crates/helix-shell/src/ui/desktop_icons.rs:379
-#: crates/helix-shell/src/ui/file_chooser.rs:1752
+#: crates/helix-shell/src/ui/file_chooser.rs:1737
 msgid "Folder"
 msgstr ""
 
@@ -2572,7 +2572,7 @@ msgid "Confirm"
 msgstr ""
 
 #: crates/helix-shell/src/keyring_prompt.rs:84
-#: crates/helix-shell/src/ui/prompt.rs:605
+#: crates/helix-shell/src/ui/prompt.rs:597
 msgid "Continue"
 msgstr ""
 
@@ -2580,53 +2580,53 @@ msgstr ""
 msgid "More"
 msgstr ""
 
-#: crates/helix-shell/src/lib.rs:1185
+#: crates/helix-shell/src/lib.rs:1194
 msgid "Nothing was turned off or restarted. {err}"
 msgstr ""
 
-#: crates/helix-shell/src/lib.rs:1185
+#: crates/helix-shell/src/lib.rs:1194
 msgid "Software"
 msgstr ""
 
-#: crates/helix-shell/src/lib.rs:1185
+#: crates/helix-shell/src/lib.rs:1194
 msgid "Updates could not be scheduled"
 msgstr ""
 
-#: crates/helix-shell/src/lib.rs:1341
+#: crates/helix-shell/src/lib.rs:1350
 msgid "Cannot pair with {name}"
 msgstr ""
 
-#: crates/helix-shell/src/lib.rs:1428
+#: crates/helix-shell/src/lib.rs:1437
 #: crates/helix-shell/src/panel_layout.rs:223
 #: crates/helix-shell/src/ui/quick.rs:411
 msgid "Auto Rotate"
 msgstr ""
 
-#: crates/helix-shell/src/lib.rs:1428
+#: crates/helix-shell/src/lib.rs:1437
 msgid "Rotation Locked"
 msgstr ""
 
-#: crates/helix-shell/src/lib.rs:1524
+#: crates/helix-shell/src/lib.rs:1538
 msgid "Rename Folder"
 msgstr ""
 
-#: crates/helix-shell/src/lib.rs:1525
+#: crates/helix-shell/src/lib.rs:1539
 msgid "Folder name"
 msgstr ""
 
-#: crates/helix-shell/src/lib.rs:1526
+#: crates/helix-shell/src/lib.rs:1540
 msgid "Rename"
 msgstr ""
 
-#: crates/helix-shell/src/lib.rs:1612
+#: crates/helix-shell/src/lib.rs:1626
 msgid "Empty Trash?"
 msgstr ""
 
-#: crates/helix-shell/src/lib.rs:1613
+#: crates/helix-shell/src/lib.rs:1627
 msgid "All items in the Trash will be permanently deleted."
 msgstr ""
 
-#: crates/helix-shell/src/lib.rs:1614 crates/helix-shell/src/ui/dock.rs:1629
+#: crates/helix-shell/src/lib.rs:1628 crates/helix-shell/src/ui/dock.rs:1629
 msgid "Empty Trash"
 msgstr ""
 
@@ -2922,8 +2922,8 @@ msgstr ""
 #: crates/helix-shell/src/notifications.rs:319
 #: crates/helix-shell/src/notifications.rs:347
 #: crates/helix-shell/src/ui/atspi.rs:488
-#: crates/helix-shell/src/ui/capture.rs:512
-#: crates/helix-shell/src/ui/capture.rs:615
+#: crates/helix-shell/src/ui/capture.rs:513
+#: crates/helix-shell/src/ui/capture.rs:616
 msgid "Screenshot"
 msgstr ""
 
@@ -3134,7 +3134,7 @@ msgstr ""
 msgid "A new version of the system"
 msgstr ""
 
-#: crates/helix-shell/src/panel_layout.rs:48 crates/helix-shell/src/ui.rs:5412
+#: crates/helix-shell/src/panel_layout.rs:48 crates/helix-shell/src/ui.rs:5429
 msgid "Apps"
 msgstr ""
 
@@ -3312,52 +3312,52 @@ msgstr ""
 msgid "An application"
 msgstr ""
 
-#: crates/helix-shell/src/screenshot.rs:640
-#: crates/helix-shell/src/screenshot.rs:643
+#: crates/helix-shell/src/screenshot.rs:644
+#: crates/helix-shell/src/screenshot.rs:647
 msgid "Cannot save {path}: {e}"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1337
+#: crates/helix-shell/src/ui.rs:1344
 msgid "It will be able to:"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1339
+#: crates/helix-shell/src/ui.rs:1346
 msgid "Some applications are busy or have unsaved work:"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1346 crates/helix-shell/src/ui.rs:1347
+#: crates/helix-shell/src/ui.rs:1353 crates/helix-shell/src/ui.rs:1354
 msgid "Restart & Install"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1346
+#: crates/helix-shell/src/ui.rs:1353
 msgid "Restart & Install Updates"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1347
+#: crates/helix-shell/src/ui.rs:1354
 msgid "Restart & Install Upgrade"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1348
+#: crates/helix-shell/src/ui.rs:1355
 msgid "Log Out"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1355
+#: crates/helix-shell/src/ui.rs:1362
 msgid "Power Off Anyway"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1356
+#: crates/helix-shell/src/ui.rs:1363
 msgid "Restart Anyway"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1357
+#: crates/helix-shell/src/ui.rs:1364
 msgid "Restart & Install Anyway"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1358
+#: crates/helix-shell/src/ui.rs:1365
 msgid "Log Out Anyway"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1363
+#: crates/helix-shell/src/ui.rs:1370
 msgid ""
 "The computer will restart and install updates in {remaining} second. "
 "Installing can take a while."
@@ -3367,7 +3367,7 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/helix-shell/src/ui.rs:1369
+#: crates/helix-shell/src/ui.rs:1376
 msgid ""
 "{name} will be installed after the restart, in {remaining} second. "
 "Installing can take a long time."
@@ -3377,176 +3377,176 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/helix-shell/src/ui.rs:1376
+#: crates/helix-shell/src/ui.rs:1383
 msgid "The session will end automatically in {remaining} second."
 msgid_plural "The session will end automatically in {remaining} seconds."
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/helix-shell/src/ui.rs:1381
+#: crates/helix-shell/src/ui.rs:1388
 msgid "Turn On"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1381
+#: crates/helix-shell/src/ui.rs:1388
 msgid "Turn on {name}?"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1383
+#: crates/helix-shell/src/ui.rs:1390
 msgid "Allow remote control?"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1390
+#: crates/helix-shell/src/ui.rs:1397
 msgid "Allow {app} to use all keyboard shortcuts?"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1391
+#: crates/helix-shell/src/ui.rs:1398
 msgid ""
 "While it has the keyboard, the desktop's shortcuts go to it. Super+Escape "
 "gives them back."
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1397
+#: crates/helix-shell/src/ui.rs:1404
 msgid "“{title}” is not responding."
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1398
+#: crates/helix-shell/src/ui.rs:1405
 msgid ""
 "You may choose to wait a short while for it to continue or force the app to "
 "quit entirely."
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1399
+#: crates/helix-shell/src/ui.rs:1406
 msgid "Wait"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1400
+#: crates/helix-shell/src/ui.rs:1407
 msgid "Force Quit"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1404
+#: crates/helix-shell/src/ui.rs:1411
 msgid "Keep the new display settings?"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1405
+#: crates/helix-shell/src/ui.rs:1412
 msgid "The previous settings come back in {remaining} second."
 msgid_plural "The previous settings come back in {remaining} seconds."
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/helix-shell/src/ui.rs:1406
+#: crates/helix-shell/src/ui.rs:1413
 msgid "Revert"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1407
+#: crates/helix-shell/src/ui.rs:1414
 msgid "Keep"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1465 crates/helix-shell/src/ui/atspi.rs:922
+#: crates/helix-shell/src/ui.rs:1472 crates/helix-shell/src/ui/atspi.rs:922
 msgid "Install pending software updates"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1494
+#: crates/helix-shell/src/ui.rs:1501
 msgid "Muted"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1495 crates/helix-shell/src/ui/atspi.rs:987
-#: crates/helix-shell/src/ui/gallery.rs:1294
+#: crates/helix-shell/src/ui.rs:1502 crates/helix-shell/src/ui/atspi.rs:987
+#: crates/helix-shell/src/ui/gallery.rs:1330
 #: crates/helix-shell/src/ui/quick.rs:445
 msgid "Volume"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1496 crates/helix-shell/src/ui/quick.rs:449
+#: crates/helix-shell/src/ui.rs:1503 crates/helix-shell/src/ui/quick.rs:449
 msgid "Brightness"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1497
+#: crates/helix-shell/src/ui.rs:1504
 msgid "Microphone off"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:1498
+#: crates/helix-shell/src/ui.rs:1505
 msgid "Microphone on"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:2458 crates/helix-shell/src/ui/gallery.rs:295
+#: crates/helix-shell/src/ui.rs:2465 crates/helix-shell/src/ui/gallery.rs:295
 #: crates/helix-shell/src/ui/overview.rs:683
 msgid "Type to search…"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:2672
+#: crates/helix-shell/src/ui.rs:2689
 msgid "Checking…"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:2690
+#: crates/helix-shell/src/ui.rs:2707
 msgid "Checking the password is taking too long. Try again."
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:2730
+#: crates/helix-shell/src/ui.rs:2747
 msgid "Incorrect password. Try again."
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:2740
+#: crates/helix-shell/src/ui.rs:2757
 msgid "Cannot check password: {err}"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:3369 crates/helix-shell/src/ui/atspi.rs:932
+#: crates/helix-shell/src/ui.rs:3386 crates/helix-shell/src/ui/atspi.rs:932
 msgid "Share your screen?"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:3374
+#: crates/helix-shell/src/ui.rs:3391
 msgid "{app} wants to see your screen. Choose what to share."
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:3380 crates/helix-shell/src/ui/atspi.rs:934
+#: crates/helix-shell/src/ui.rs:3397 crates/helix-shell/src/ui/atspi.rs:934
 msgid "It will be able to share the same screen again without asking."
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:3693
+#: crates/helix-shell/src/ui.rs:3710
 msgid "New virtual monitor"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:5404 crates/helix-shell/src/ui/atspi.rs:787
+#: crates/helix-shell/src/ui.rs:5421 crates/helix-shell/src/ui/atspi.rs:787
 msgid "No matching apps"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:5411
+#: crates/helix-shell/src/ui.rs:5428
 msgid "Open Windows"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:5452
+#: crates/helix-shell/src/ui.rs:5469
 msgid "Search for “{query}” in {name}"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:5517
+#: crates/helix-shell/src/ui.rs:5534
 msgid "{n} more result"
 msgid_plural "{n} more results"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/helix-shell/src/ui.rs:5519
+#: crates/helix-shell/src/ui.rs:5536
 msgid "{n} result above"
 msgid_plural "{n} results above"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/helix-shell/src/ui.rs:5704 crates/helix-shell/src/ui/atspi.rs:417
+#: crates/helix-shell/src/ui.rs:5721 crates/helix-shell/src/ui/atspi.rs:417
 #: crates/helix-shell/src/ui/quick.rs:556
 msgid "Lock Screen"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:5707 crates/helix-shell/src/ui/lock.rs:515
+#: crates/helix-shell/src/ui.rs:5724 crates/helix-shell/src/ui/lock.rs:515
 #: crates/helix-shell/src/ui/lock.rs:597
 msgid "Switch User…"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:5710
+#: crates/helix-shell/src/ui.rs:5727
 msgid "Suspend"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:5713
+#: crates/helix-shell/src/ui.rs:5730
 msgid "Log Out…"
 msgstr ""
 
-#: crates/helix-shell/src/ui.rs:5802
+#: crates/helix-shell/src/ui.rs:5822
 msgid "The app"
 msgstr ""
 
@@ -3683,7 +3683,7 @@ msgid "Allow {agent} to do this?"
 msgstr ""
 
 #: crates/helix-shell/src/ui/agent_prompt.rs:154
-#: crates/helix-shell/src/ui/agent_question.rs:182
+#: crates/helix-shell/src/ui/agent_question.rs:178
 msgid "Program: {program}"
 msgstr ""
 
@@ -3713,35 +3713,35 @@ msgid ""
 "sending or changing settings."
 msgstr ""
 
-#: crates/helix-shell/src/ui/agent_question.rs:176
+#: crates/helix-shell/src/ui/agent_question.rs:172
 msgid "“{agent}” asks"
 msgstr ""
 
-#: crates/helix-shell/src/ui/agent_question.rs:177
+#: crates/helix-shell/src/ui/agent_question.rs:173
 msgid "“{agent}” asks you to confirm"
 msgstr ""
 
-#: crates/helix-shell/src/ui/agent_question.rs:180
+#: crates/helix-shell/src/ui/agent_question.rs:176
 msgid "Question from an agent"
 msgstr ""
 
-#: crates/helix-shell/src/ui/agent_question.rs:184
+#: crates/helix-shell/src/ui/agent_question.rs:180
 msgid "This question comes from the program above, not from Helix."
 msgstr ""
 
-#: crates/helix-shell/src/ui/agent_question.rs:193
+#: crates/helix-shell/src/ui/agent_question.rs:189
 msgid "Answer"
 msgstr ""
 
-#: crates/helix-shell/src/ui/agent_question.rs:196
+#: crates/helix-shell/src/ui/agent_question.rs:192
 msgid "No"
 msgstr ""
 
-#: crates/helix-shell/src/ui/agent_question.rs:197
+#: crates/helix-shell/src/ui/agent_question.rs:193
 msgid "Yes"
 msgstr ""
 
-#: crates/helix-shell/src/ui/agent_question.rs:290
+#: crates/helix-shell/src/ui/agent_question.rs:279
 msgid "Your answer"
 msgstr ""
 
@@ -3904,7 +3904,7 @@ msgstr ""
 #: crates/helix-shell/src/ui/file_chooser.rs:733
 #: crates/helix-shell/src/ui/file_chooser.rs:752
 #: crates/helix-shell/src/ui/file_chooser.rs:981
-#: crates/helix-shell/src/ui/file_chooser.rs:1238
+#: crates/helix-shell/src/ui/file_chooser.rs:1223
 msgid "Trash"
 msgstr ""
 
@@ -3912,17 +3912,17 @@ msgstr ""
 msgid "Window Menu"
 msgstr ""
 
-#: crates/helix-shell/src/ui/atspi.rs:711
-#: crates/helix-shell/src/ui/file_chooser.rs:1712
-#: crates/helix-shell/src/ui/file_chooser.rs:1726
+#: crates/helix-shell/src/ui/atspi.rs:710
+#: crates/helix-shell/src/ui/file_chooser.rs:1697
+#: crates/helix-shell/src/ui/file_chooser.rs:1711
 #: crates/helix-shell/src/ui/overview.rs:1200
 msgid "Search"
 msgstr ""
 
 #: crates/helix-shell/src/ui/atspi.rs:742
 #: crates/helix-shell/src/ui/atspi.rs:832
-#: crates/helix-shell/src/ui/capture.rs:604
-#: crates/helix-shell/src/ui/capture.rs:606
+#: crates/helix-shell/src/ui/capture.rs:605
+#: crates/helix-shell/src/ui/capture.rs:607
 #: crates/helix-shell/src/ui/dock.rs:1532
 #: crates/helix-shell/src/ui/window_menu.rs:122
 msgid "Close"
@@ -4194,109 +4194,113 @@ msgid "Click a window, or arrows and Enter, to capture it · Esc to cancel"
 msgstr ""
 
 #: crates/helix-shell/src/ui/capture.rs:405
-msgid "Click a screen, or arrows and Enter, to capture it · Esc to cancel"
+msgid "Click a window, or arrows and Enter, to inspect it · Esc to cancel"
 msgstr ""
 
 #: crates/helix-shell/src/ui/capture.rs:406
+msgid "Click a screen, or arrows and Enter, to capture it · Esc to cancel"
+msgstr ""
+
+#: crates/helix-shell/src/ui/capture.rs:407
 msgid ""
 "R, W, C: region, window, screen · V: record · P: pointer · T: timer · A: "
 "annotate · Enter: capture · Esc: cancel"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:407
+#: crates/helix-shell/src/ui/capture.rs:408
 msgid ""
 "R, W, C: region, window, screen · V: record · P: pointer · T: timer · Enter: "
 "capture · Esc: cancel"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:414
+#: crates/helix-shell/src/ui/capture.rs:415
 msgid "No Timer"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:415
+#: crates/helix-shell/src/ui/capture.rs:416
 msgid "3 Seconds"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:416
+#: crates/helix-shell/src/ui/capture.rs:417
 msgid "5 Seconds"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:417
+#: crates/helix-shell/src/ui/capture.rs:418
 msgid "10 Seconds"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:473
+#: crates/helix-shell/src/ui/capture.rs:474
 msgid "{w} × {h}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:507
+#: crates/helix-shell/src/ui/capture.rs:508
 msgid "Region"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:508
+#: crates/helix-shell/src/ui/capture.rs:509
 msgid "Window"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:509
+#: crates/helix-shell/src/ui/capture.rs:510
 msgid "Screen"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:512
+#: crates/helix-shell/src/ui/capture.rs:513
 msgid "Record"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:514
+#: crates/helix-shell/src/ui/capture.rs:515
 msgid "Timer: {delay}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:515
+#: crates/helix-shell/src/ui/capture.rs:516
 msgid "Show Pointer"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:517
+#: crates/helix-shell/src/ui/capture.rs:518
 msgid "Annotate Before Saving"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:566
-#: crates/helix-shell/src/ui/capture.rs:590
-#: crates/helix-shell/src/ui/capture.rs:604
+#: crates/helix-shell/src/ui/capture.rs:567
+#: crates/helix-shell/src/ui/capture.rs:591
+#: crates/helix-shell/src/ui/capture.rs:605
 msgid "{name} ({key})"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:568
-#: crates/helix-shell/src/ui/capture.rs:592
-#: crates/helix-shell/src/ui/capture.rs:606
+#: crates/helix-shell/src/ui/capture.rs:569
+#: crates/helix-shell/src/ui/capture.rs:593
+#: crates/helix-shell/src/ui/capture.rs:607
 msgid "Key: {key}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:584
+#: crates/helix-shell/src/ui/capture.rs:585
 msgid "Capture"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:584
+#: crates/helix-shell/src/ui/capture.rs:585
 msgid "Start Recording"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:590
-#: crates/helix-shell/src/ui/capture.rs:592
+#: crates/helix-shell/src/ui/capture.rs:591
+#: crates/helix-shell/src/ui/capture.rs:593
 #: crates/helix-shell/src/ui/osk.rs:884
 msgid "Enter"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:604
-#: crates/helix-shell/src/ui/capture.rs:606
+#: crates/helix-shell/src/ui/capture.rs:605
+#: crates/helix-shell/src/ui/capture.rs:607
 msgid "Esc"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:639
+#: crates/helix-shell/src/ui/capture.rs:640
 msgid "Timer"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:1019
+#: crates/helix-shell/src/ui/capture.rs:1020
 msgid "Screen at {x}, {y}: {w} × {h}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/capture.rs:1048
+#: crates/helix-shell/src/ui/capture.rs:1049
 msgid "Selected: {w} × {h}"
 msgstr ""
 
@@ -4458,7 +4462,7 @@ msgstr ""
 
 #: crates/helix-shell/src/ui/file_chooser.rs:689
 #: crates/helix-shell/src/ui/file_chooser.rs:980
-#: crates/helix-shell/src/ui/file_chooser.rs:1835
+#: crates/helix-shell/src/ui/file_chooser.rs:1820
 msgid "Computer"
 msgstr ""
 
@@ -4481,25 +4485,25 @@ msgstr ""
 #: crates/helix-shell/src/ui/file_chooser.rs:734
 #: crates/helix-shell/src/ui/file_chooser.rs:753
 #: crates/helix-shell/src/ui/file_chooser.rs:982
-#: crates/helix-shell/src/ui/file_chooser.rs:1239
+#: crates/helix-shell/src/ui/file_chooser.rs:1224
 msgid "Other Locations"
 msgstr ""
 
 #: crates/helix-shell/src/ui/file_chooser.rs:742
-#: crates/helix-shell/src/ui/file_chooser.rs:1505
-#: crates/helix-shell/src/ui/file_chooser.rs:1606
+#: crates/helix-shell/src/ui/file_chooser.rs:1490
+#: crates/helix-shell/src/ui/file_chooser.rs:1591
 msgid "Loading…"
 msgstr ""
 
 #: crates/helix-shell/src/ui/file_chooser.rs:749
 #: crates/helix-shell/src/ui/file_chooser.rs:977
-#: crates/helix-shell/src/ui/file_chooser.rs:1235
+#: crates/helix-shell/src/ui/file_chooser.rs:1220
 msgid "Recent"
 msgstr ""
 
 #: crates/helix-shell/src/ui/file_chooser.rs:750
 #: crates/helix-shell/src/ui/file_chooser.rs:978
-#: crates/helix-shell/src/ui/file_chooser.rs:1236
+#: crates/helix-shell/src/ui/file_chooser.rs:1221
 msgid "Starred"
 msgstr ""
 
@@ -4509,153 +4513,153 @@ msgid_plural "{what}, {n} items"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1173
+#: crates/helix-shell/src/ui/file_chooser.rs:1158
 msgid "Type a file name or location"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1174
+#: crates/helix-shell/src/ui/file_chooser.rs:1159
 msgid "Search files"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1175
-#: crates/helix-shell/src/ui/file_chooser.rs:1713
+#: crates/helix-shell/src/ui/file_chooser.rs:1160
+#: crates/helix-shell/src/ui/file_chooser.rs:1698
 msgid "New folder name"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1237
+#: crates/helix-shell/src/ui/file_chooser.rs:1222
 msgid "Search for “{query}”"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1332
+#: crates/helix-shell/src/ui/file_chooser.rs:1317
 msgid "Size"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1474
-#: crates/helix-shell/src/ui/file_chooser.rs:1765
+#: crates/helix-shell/src/ui/file_chooser.rs:1459
+#: crates/helix-shell/src/ui/file_chooser.rs:1750
 msgid "Not mounted"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1509
+#: crates/helix-shell/src/ui/file_chooser.rs:1494
 msgid "This folder cannot be shown: {error}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1512
+#: crates/helix-shell/src/ui/file_chooser.rs:1497
 msgid "Folder is empty"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1513
+#: crates/helix-shell/src/ui/file_chooser.rs:1498
 msgid "No recent files"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1514
+#: crates/helix-shell/src/ui/file_chooser.rs:1499
 msgid "No starred files"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1515
+#: crates/helix-shell/src/ui/file_chooser.rs:1500
 msgid "No results found"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1516
+#: crates/helix-shell/src/ui/file_chooser.rs:1501
 msgid "Trash is empty"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1574
+#: crates/helix-shell/src/ui/file_chooser.rs:1559
 msgid "No preview"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1597
-#: crates/helix-shell/src/ui/file_chooser.rs:1609
-#: crates/helix-shell/src/ui/file_chooser.rs:1784
+#: crates/helix-shell/src/ui/file_chooser.rs:1582
+#: crates/helix-shell/src/ui/file_chooser.rs:1594
+#: crates/helix-shell/src/ui/file_chooser.rs:1769
 msgid "All Files"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1658
+#: crates/helix-shell/src/ui/file_chooser.rs:1643
 msgid ""
 "A file named “{name}” already exists in “{folder}”. Replacing it overwrites "
 "its contents."
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1663
-#: crates/helix-shell/src/ui/file_chooser.rs:1698
+#: crates/helix-shell/src/ui/file_chooser.rs:1648
+#: crates/helix-shell/src/ui/file_chooser.rs:1683
 msgid "Replace File?"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1676
-#: crates/helix-shell/src/ui/file_chooser.rs:1702
+#: crates/helix-shell/src/ui/file_chooser.rs:1661
+#: crates/helix-shell/src/ui/file_chooser.rs:1687
 msgid "Replace"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1700
+#: crates/helix-shell/src/ui/file_chooser.rs:1685
 msgid ""
 "A file named “{name}” already exists. Replacing it overwrites its contents."
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1708
+#: crates/helix-shell/src/ui/file_chooser.rs:1693
 msgid "Forward"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1729
+#: crates/helix-shell/src/ui/file_chooser.rs:1714
 msgid "New Folder"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1731
+#: crates/helix-shell/src/ui/file_chooser.rs:1716
 msgid "Grid View"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1738
+#: crates/helix-shell/src/ui/file_chooser.rs:1723
 msgid "Places"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1740
+#: crates/helix-shell/src/ui/file_chooser.rs:1725
 msgid "Eject {drive}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1761
+#: crates/helix-shell/src/ui/file_chooser.rs:1746
 msgid "Modified {when}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:1785
-#: crates/helix-shell/src/ui/file_chooser.rs:1788
+#: crates/helix-shell/src/ui/file_chooser.rs:1770
+#: crates/helix-shell/src/ui/file_chooser.rs:1773
 msgid "File Type"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:2070
+#: crates/helix-shell/src/ui/file_chooser.rs:2055
 msgid "The drive could not be mounted: {error}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:2123
+#: crates/helix-shell/src/ui/file_chooser.rs:2108
 msgid "The folder could not be made: {error}"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:2184
+#: crates/helix-shell/src/ui/file_chooser.rs:2169
 msgid "Mounting {drive}…"
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:2238
+#: crates/helix-shell/src/ui/file_chooser.rs:2223
 msgid "Type a name for the file."
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:2257
+#: crates/helix-shell/src/ui/file_chooser.rs:2242
 msgid "That folder does not exist."
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:2331
+#: crates/helix-shell/src/ui/file_chooser.rs:2316
 msgid "Type a name for the folder."
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:2333
+#: crates/helix-shell/src/ui/file_chooser.rs:2318
 msgid "Folder names cannot contain “/”."
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:2335
+#: crates/helix-shell/src/ui/file_chooser.rs:2320
 msgid "That name cannot be used."
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:2337
+#: crates/helix-shell/src/ui/file_chooser.rs:2322
 msgid "A file or folder with that name already exists."
 msgstr ""
 
-#: crates/helix-shell/src/ui/file_chooser.rs:2368
+#: crates/helix-shell/src/ui/file_chooser.rs:2353
 msgid "“{name}” was not found."
 msgstr ""
 
@@ -4789,19 +4793,19 @@ msgstr ""
 msgid "Remove"
 msgstr ""
 
-#: crates/helix-shell/src/ui/prompt.rs:558
+#: crates/helix-shell/src/ui/prompt.rs:550
 msgid "Hide"
 msgstr ""
 
-#: crates/helix-shell/src/ui/prompt.rs:558
+#: crates/helix-shell/src/ui/prompt.rs:550
 msgid "Show"
 msgstr ""
 
-#: crates/helix-shell/src/ui/prompt.rs:592
+#: crates/helix-shell/src/ui/prompt.rs:584
 msgid "Authenticating…"
 msgstr ""
 
-#: crates/helix-shell/src/ui/prompt.rs:696
+#: crates/helix-shell/src/ui/prompt.rs:679
 msgid "Show Password"
 msgstr ""
 
