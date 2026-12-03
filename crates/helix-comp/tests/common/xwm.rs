@@ -498,6 +498,9 @@ pub struct ShellState {
     /// Launches the shell announced that ended
     /// (`helix_window_list_v1.launch_ended`): startup id and reason.
     pub launches_ended: Vec<(String, u32)>,
+    /// Window menus asked for (`helix_window_list_v1.menu`): window id and
+    /// where (layout coordinates).
+    pub menus: Vec<(u32, i32, i32)>,
     /// The last activation token made (`Shell::token`).
     token: Option<String>,
     lock_configures: Vec<(ext_session_lock_surface_v1::ExtSessionLockSurfaceV1, u32, u32, u32)>,
@@ -614,6 +617,7 @@ impl Dispatch<HelixWindowListV1, ()> for ShellState {
                 };
                 state.launches_ended.push((startup_id, reason));
             }
+            E::Menu { id, x, y, .. } => state.menus.push((id, x, y)),
             _ => {}
         }
     }
