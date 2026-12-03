@@ -63,3 +63,5 @@ helix-extension.workspace = true
 helix-test-support.workspace = true
 helix-session.workspace = true
 serde.workspace = true
+# An X11 window for the window menu's touch test.
+x11rb = { version = "0.14", default-features = false }

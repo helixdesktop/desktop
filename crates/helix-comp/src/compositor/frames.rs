@@ -106,11 +106,30 @@ pub struct Frames {
     locating: Option<(Point<f64, Logical>, std::time::Instant)>,
     /// Windows rolled up to their title bar.
     pub shaded: Vec<Window>,
+    /// A finger held on a title, timed for a long press.
+    pub long_press: Option<LongPress>,
+    /// Bumped for each long press timed, so a stale timer does nothing.
+    long_press_serial: u64,
+}
+
+/// A finger on a title bar that becomes a long press if it stays down,
+/// within the drag threshold, for [`LONG_PRESS`].
+pub struct LongPress {
+    serial: u64,
+    window: Window,
+    slot: smithay::backend::input::TouchSlot,
+    /// Where the finger went down.
+    at: Point<f64, Logical>,
 }
 
 /// How far apart (logical pixels) the two taps of a double tap on a title
 /// bar may be: GTK's double-click distance (5) times four for a finger.
 const DOUBLE_TAP_DISTANCE: f64 = 20.0;
+/// How long a finger must stay on a title bar for its long press
+/// (`action-right-click-titlebar`, the window menu by default): GTK's
+/// `gtk-long-press-time` default, as `GtkGestureLongPress` on GTK's own
+/// header bars and mutter's frames wait. No GNOME setting changes it.
+const LONG_PRESS: std::time::Duration = std::time::Duration::from_millis(500);
 /// How long a visual bell flash lasts.
 const FLASH: std::time::Duration = std::time::Duration::from_millis(250);
 /// How long the locate-pointer rings show.
@@ -604,7 +623,7 @@ impl Helix {
                     w == window && time.wrapping_sub(at) <= self.frames.config.double_click_ms
                 });
                 if double {
-                    self.title_action(&window, self.frames.config.double_click);
+                    self.title_action_at(&window, self.frames.config.double_click, pos);
                     return false;
                 }
                 self.frames.last_click = Some((window.clone(), time));
@@ -612,11 +631,11 @@ impl Helix {
             }
             (super::input::BTN_LEFT, Part::Edge(edges)) => self.start_frame_resize(window, Edges::from_bits(edges), pos),
             (super::input::BTN_MIDDLE, Part::Title | Part::Button(_)) => {
-                self.title_action(&window, self.frames.config.middle_click);
+                self.title_action_at(&window, self.frames.config.middle_click, pos);
                 false
             }
             (super::input::BTN_RIGHT, Part::Title | Part::Button(_)) => {
-                self.title_action(&window, self.frames.config.right_click);
+                self.title_action_at(&window, self.frames.config.right_click, pos);
                 false
             }
             _ => false,
@@ -649,7 +668,8 @@ impl Helix {
     /// A finger went down on `part` of `window`'s frame (touch `slot`,
     /// already down with no app focus), as mutter does for its own frames:
     /// the title bar moves the window (a double tap does
-    /// `action-double-click-titlebar`), a border resizes it, a button acts
+    /// `action-double-click-titlebar`, a long press
+    /// `action-right-click-titlebar`), a border resizes it, a button acts
     /// if the finger lifts on it. The window gets focus and is raised; the
     /// touch goes to no app.
     pub(super) fn frame_touch(&mut self, slot: smithay::backend::input::TouchSlot, window: Window, part: Part, pos: Point<f64, Logical>, time: u32) {
@@ -669,7 +689,7 @@ impl Helix {
                 });
                 if double {
                     touch.set_grab(self, swallow(start_data, window.clone(), None), SERIAL_COUNTER.next_serial());
-                    self.title_action(&window, self.frames.config.double_click);
+                    self.title_action_at(&window, self.frames.config.double_click, pos);
                     return;
                 }
                 self.frames.last_tap = Some((window.clone(), time, pos));
@@ -677,7 +697,8 @@ impl Helix {
                 // really moves (so a double tap can restore it instead).
                 let unmaximize = self.is_any_taken_over(&window);
                 let initial_location = self.space.element_location(&window).unwrap_or_default();
-                touch.set_grab(self, TouchMoveGrab { start_data, window, initial_location, unmaximize, ended: false }, SERIAL_COUNTER.next_serial());
+                touch.set_grab(self, TouchMoveGrab { start_data, window: window.clone(), initial_location, unmaximize, ended: false }, SERIAL_COUNTER.next_serial());
+                self.time_long_press(window, slot, pos);
             }
             Part::Edge(edges) => {
                 if self.is_taken_over(&window, Takeover::Maximized) {
@@ -691,6 +712,52 @@ impl Helix {
                 touch.set_grab(self, TouchResizeGrab { start_data, window, edges, initial, last_size: initial.size }, SERIAL_COUNTER.next_serial());
             }
         }
+    }
+
+    /// Time the finger just put on `window`'s title bar (touch `slot`, at
+    /// `at`) for a long press, as GTK's `GtkGestureLongPress` on its own
+    /// header bars and mutter's frames: held [`LONG_PRESS`] without moving
+    /// past the drag threshold (the window then starts to move, see
+    /// [`Self::long_press_moved`]) nor lifting, it does
+    /// `action-right-click-titlebar` (the window menu by default, at the
+    /// finger), and the finger no longer moves the window.
+    fn time_long_press(&mut self, window: Window, slot: smithay::backend::input::TouchSlot, at: Point<f64, Logical>) {
+        self.frames.long_press_serial += 1;
+        let serial = self.frames.long_press_serial;
+        self.frames.long_press = Some(LongPress { serial, window, slot, at });
+        let timer = smithay::reexports::calloop::timer::Timer::from_duration(LONG_PRESS);
+        let _ = self.loop_handle.insert_source(timer, move |_, _, state: &mut Helix| {
+            if state.frames.long_press.as_ref().is_some_and(|p| p.serial == serial) {
+                state.long_press();
+            }
+            smithay::reexports::calloop::timer::TimeoutAction::Drop
+        });
+    }
+
+    /// The finger timed for a long press moved to `to`: past the drag
+    /// threshold (`org.gnome.desktop.peripherals.mouse drag-threshold`,
+    /// on either axis, as GTK's) it is a drag, not a long press.
+    pub(super) fn long_press_moved(&mut self, slot: smithay::backend::input::TouchSlot, to: Point<f64, Logical>) {
+        let threshold = f64::from(self.x11_settings.drag_threshold.max(1));
+        if self.frames.long_press.as_ref().is_some_and(|p| p.slot == slot && ((to.x - p.at.x).abs() > threshold || (to.y - p.at.y).abs() > threshold)) {
+            self.frames.long_press = None;
+        }
+    }
+
+    /// A finger was held on a title bar long enough.
+    fn long_press(&mut self) {
+        let Some(press) = self.frames.long_press.take() else { return };
+        if self.lock.locked || !self.space.elements().any(|w| *w == press.window) {
+            return;
+        }
+        tracing::debug!(at = ?press.at, "title bar long press");
+        // The finger stays the frame's but moves nothing now, and its
+        // tap does not count toward a double tap.
+        self.frames.last_tap = None;
+        let touch = self.seat.get_touch().unwrap();
+        let start_data = smithay::input::touch::GrabStartData { focus: None, slot: press.slot, location: press.at };
+        touch.set_grab(self, FrameTouchGrab { start_data, window: press.window.clone(), button: None, at: press.at }, SERIAL_COUNTER.next_serial());
+        self.title_action_at(&press.window, self.frames.config.right_click, press.at);
     }
 
     /// A client-side title bar was double-, middle- or right-clicked
@@ -707,7 +774,15 @@ impl Helix {
         self.title_action(window, action);
     }
 
+    /// Do a title bar's `action`, a menu opening at the pointer.
     fn title_action(&mut self, window: &Window, action: TitleAction) {
+        let at = self.seat.get_pointer().unwrap().current_location();
+        self.title_action_at(window, action, at);
+    }
+
+    /// Do a title bar's `action`, a menu opening at `at` (where the
+    /// pointer clicked or the finger is).
+    fn title_action_at(&mut self, window: &Window, action: TitleAction, at: Point<f64, Logical>) {
         match action {
             TitleAction::ToggleMaximize => {
                 if self.is_taken_over(window, Takeover::Maximized) {
@@ -720,10 +795,7 @@ impl Helix {
             TitleAction::ToggleMaximizeVertically => self.toggle_maximize_direction(window, false),
             TitleAction::Minimize => self.minimize(window),
             TitleAction::Lower => self.lower_window(window),
-            TitleAction::Menu => {
-                let pos = self.seat.get_pointer().unwrap().current_location().to_i32_round();
-                self.send_window_menu(window, pos, false);
-            }
+            TitleAction::Menu => self.send_window_menu(window, at.to_i32_round(), false),
             TitleAction::ToggleShade => {
                 if let Some(i) = self.frames.shaded.iter().position(|w| w == window) {
                     self.frames.shaded.remove(i);

@@ -101,9 +101,18 @@ jobs:
         run: >
           cargo test -p helix-comp --locked --no-fail-fast
           --test move_unmaximize --test no_xdg_decoration --test x11_alpha --test x11_blocking --test x11_clipboard
-          --test x11_configure --test x11_dnd --test x11_ewmh --test x11_focus --test x11_map
+          --test x11_configure --test x11_dnd --test x11_ewmh --test x11_focus --test x11_frame_touch --test x11_map
           --test x11_props --test x11_selection --test x11_shell
           --test x11_stacking --test x11_windows
+
+      # The X11 tests that need the real shell (helix-comp, built above,
+      # with helix-shell).
+      - name: X11 shell tests
+        working-directory: helix-desktop
+        env:
+          HELIX_XWM: ${{ matrix.xwm }}
+          HELIX_REQUIRE_X11: "1"
+        run: cargo test -p helix-shell --locked --no-fail-fast --test window_menu_touch_headless
 
   # The X11 tests that need Xwayland 24.1 or newer (scaled sessions, input
   # shapes) skip on ubuntu-24.04's 23.2: run them in Ubuntu 26.04 (Helix's
@@ -154,6 +163,6 @@ jobs:
         run: >
           cargo test -p helix-comp --locked --no-fail-fast
           --test move_unmaximize --test no_xdg_decoration --test x11_alpha --test x11_blocking --test x11_clipboard
-          --test x11_configure --test x11_dnd --test x11_ewmh --test x11_focus --test x11_map
+          --test x11_configure --test x11_dnd --test x11_ewmh --test x11_focus --test x11_frame_touch --test x11_map
           --test x11_props --test x11_selection --test x11_shell
           --test x11_stacking --test x11_windows
