@@ -98,21 +98,15 @@ pub fn flatpak_shares_network(root: &Path) -> bool {
 }
 
 /// Whether the caller of `header` may see the user's windows
-/// (`org.gnome.Shell.Introspect`, as GNOME Shell gates it): it runs as
-/// our user, and is not sandboxed unless `org.gnome.shell
-/// development-tools` is on.
+/// (`org.gnome.Shell.Introspect`): it runs as our user and is not
+/// sandboxed. Unlike GNOME Shell, `org.gnome.shell development-tools`
+/// does not let sandboxed apps in (helixdesktop/desktop#337).
 pub async fn may_introspect(conn: &Connection, header: &Header<'_>) -> bool {
     let Some(sender) = header.sender() else { return false };
     match process_of(conn, BusName::Unique(sender.to_owned())).await {
-        Some((root, label)) => !sandboxed_process(label.as_deref(), &root, Path::new("/")) || tokio::task::spawn_blocking(development_tools).await.unwrap_or(false),
+        Some((root, label)) => !sandboxed_process(label.as_deref(), &root, Path::new("/")),
         None => false,
     }
-}
-
-/// `org.gnome.shell development-tools` (false without GNOME's schema).
-pub fn development_tools() -> bool {
-    let schema = helix_settings::Schema::open("org.gnome.shell");
-    schema.has("development-tools") && schema.get_or("development-tools", false)
 }
 
 /// Refuse sandboxed callers (see [`sandboxed`]).

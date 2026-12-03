@@ -285,9 +285,12 @@ fn sandboxed_callers() {
     let Some(answer) = ask_sandboxed(&session) else { return };
     assert!(answer.starts_with("refused org.freedesktop.DBus.Error.AccessDenied"), "{answer}");
     drop(session);
-    // On (GNOME's default): every caller of the user may look.
+    // On (GNOME's default, where GNOME Shell lets sandboxed apps in):
+    // still refused (helixdesktop/desktop#337).
     let Some(session) = HeadlessSession::start(Options { comp: &comp(), shell: None, size: (800, 600), settings: "", env: env() }) else { return };
-    assert_eq!(ask_sandboxed(&session).as_deref(), Some("allowed"));
+    assert!(call_on(session.bus().address(), "ListWindows", None).is_ok(), "an unsandboxed caller of the user was refused");
+    let Some(answer) = ask_sandboxed(&session) else { return };
+    assert!(answer.starts_with("refused org.freedesktop.DBus.Error.AccessDenied"), "{answer}");
     let _ = std::fs::remove_dir_all(&schemas);
 }
 

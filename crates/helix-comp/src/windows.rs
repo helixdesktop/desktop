@@ -8,9 +8,9 @@
 //!
 //! Window titles and app lists are private: only callers of the session's
 //! user that are not in an app sandbox (Flatpak, snap, any other root
-//! directory) may call, or any of the user's callers while
-//! `org.gnome.shell development-tools` is true (as GNOME Shell gates its
-//! `org.gnome.Shell.Introspect`). Nothing here carries pixels or the
+//! directory) may call. Unlike GNOME Shell, `org.gnome.shell
+//! development-tools` does not let sandboxed apps in
+//! (helixdesktop/desktop#337). Nothing here carries pixels or the
 //! clipboard; a pick returns only the chosen window's id.
 //!
 //! The compositor answers [`Query`]s on its own thread (through the screen
@@ -40,9 +40,6 @@ const SHELL: &str = "org.gnome.Shell";
 const SHELL_PICK_PATH: &str = "/org/gnome/Shell/Screenshot";
 const SHELL_PICK_IFACE: &str = "org.helixdesktop.WindowPick";
 
-/// The GNOME setting that also lets sandboxed callers in.
-pub const DEVELOPMENT_TOOLS: (&str, &str) = ("org.gnome.shell", "development-tools");
-
 /// What is asked of the compositor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum What {
@@ -69,16 +66,9 @@ pub struct Query {
     pub reply: oneshot::Sender<Json>,
 }
 
-/// Whether a caller may look: `same_user` (the session's user), and either
-/// not `sandboxed` or `development_tools` on.
-pub fn allowed(same_user: bool, sandboxed: bool, development_tools: bool) -> bool {
-    same_user && (!sandboxed || development_tools)
-}
-
-/// `org.gnome.shell development-tools` (false without GNOME's schema).
-pub fn development_tools() -> bool {
-    let schema = helix_settings::Schema::open(DEVELOPMENT_TOOLS.0);
-    schema.has(DEVELOPMENT_TOOLS.1) && schema.get_or(DEVELOPMENT_TOOLS.1, false)
+/// Whether a caller may look: the session's user, outside an app sandbox.
+pub fn allowed(same_user: bool, sandboxed: bool) -> bool {
+    same_user && !sandboxed
 }
 
 /// The caller of `header`: whether it runs as our user, and whether it is
@@ -103,12 +93,11 @@ async fn caller(conn: &Connection, header: &Header<'_>) -> (bool, bool) {
 /// Refuse callers [`allowed`] does not let in.
 pub async fn check(conn: &Connection, header: &Header<'_>) -> fdo::Result<()> {
     let (same_user, sandboxed) = caller(conn, header).await;
-    let tools = sandboxed && same_user && tokio::task::spawn_blocking(development_tools).await.unwrap_or(false);
-    if allowed(same_user, sandboxed, tools) {
+    if allowed(same_user, sandboxed) {
         Ok(())
     } else {
         tracing::debug!(same_user, sandboxed, "window inspection refused");
-        Err(fdo::Error::AccessDenied("window inspection is only for unsandboxed callers (or with org.gnome.shell development-tools on)".into()))
+        Err(fdo::Error::AccessDenied("window inspection is only for the session's user, outside an app sandbox".into()))
     }
 }
 
@@ -276,14 +265,12 @@ mod tests {
     #[test]
     fn who_may_look() {
         // The user's own unsandboxed tools.
-        assert!(allowed(true, false, false));
-        // A sandboxed app only while development tools are on.
-        assert!(!allowed(true, true, false));
-        assert!(allowed(true, true, true));
+        assert!(allowed(true, false));
+        // A sandboxed app never, whatever org.gnome.shell development-tools says.
+        assert!(!allowed(true, true));
         // Another user never.
-        assert!(!allowed(false, false, false));
-        assert!(!allowed(false, false, true));
-        assert!(!allowed(false, true, true));
+        assert!(!allowed(false, false));
+        assert!(!allowed(false, true));
     }
 
     #[test]
