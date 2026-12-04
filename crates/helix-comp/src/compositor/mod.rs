@@ -307,6 +307,8 @@ pub struct Helix {
     pub access: helix_comp::a11y_keys::AccessX,
     /// Screen readers' key watches and grabs (`org.freedesktop.a11y.KeyboardMonitor`).
     pub keyboard_monitor: helix_comp::keyboard_monitor::Shared,
+    /// Who is told of window changes (`org.helixdesktop.Windows.Watch`).
+    pub window_watchers: helix_comp::windows::SharedWatchers,
     /// Keys grabbed for screen readers changed the modifiers since the
     /// focused app last heard of them.
     pub monitor_mods_dirty: bool,
@@ -476,6 +478,7 @@ impl Helix {
             wm_settings: Default::default(),
             access: Default::default(),
             keyboard_monitor: Default::default(),
+            window_watchers: Default::default(),
             monitor_mods_dirty: false,
             virtual_keyboards: std::collections::HashMap::new(),
             mouse_access: Default::default(),
@@ -830,6 +833,8 @@ pub struct ClientState {
     pub socket: std::sync::Mutex<Option<std::os::fd::OwnedFd>>,
     /// It runs in an app sandbox (Flatpak, snap), as its process shows.
     pub sandboxed: bool,
+    /// Its sandbox's app id (a Flatpak's id, a snap's name), if any.
+    pub sandboxed_app_id: Option<String>,
 }
 
 impl ClientState {
@@ -841,6 +846,9 @@ impl ClientState {
             Some(pid) => {
                 let _ = state.identity.set((pid, helix_comp::client_socket::command_of(pid)));
                 state.sandboxed = helix_comp::client_socket::sandboxed(pid);
+                if state.sandboxed {
+                    state.sandboxed_app_id = helix_comp::client_socket::sandboxed_app_id(pid);
+                }
             }
             // Who it is can't be told: as sandboxed.
             None => state.sandboxed = true,

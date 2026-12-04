@@ -1502,6 +1502,7 @@ dependencies = [
 name = "helixctl"
 version = "0.8.0"
 dependencies = [
+ "futures-util",
  "serde_json",
  "tokio",
  "zbus",

@@ -16,24 +16,38 @@
 //! The compositor answers [`Query`]s on its own thread (through the screen
 //! cast request channel); this side only checks callers, asks, and adds
 //! the desktop file each window's app matches.
+//!
+//! `Watch` subscribes a caller to `WindowChanged(id)`. The signal is sent
+//! to each subscriber alone (a unicast signal, with a destination), never
+//! broadcast, so a sandboxed app cannot pick it up with a match rule; only
+//! callers [`check`] lets in may subscribe, and a subscriber is dropped
+//! when it leaves the bus. The compositor looks for changes only while
+//! someone watches, and at most every 50 ms (see its `inspect.rs`).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde_json::Value as Json;
+use futures_util::StreamExt;
 use tokio::sync::{mpsc, oneshot};
 use zbus::fdo::{self, DBusProxy};
 use zbus::message::Header;
 use zbus::names::BusName;
+use zbus::object_server::SignalEmitter;
 use zbus::{interface, Connection};
 
 use crate::screencast::CastRequest;
 
 pub const BUS_NAME: &str = "org.helixdesktop.Windows";
 pub const OBJECT_PATH: &str = "/org/helixdesktop/Windows";
-/// The interface's version (its `Version` property).
-pub const VERSION: u32 = 1;
+/// The interface's version (its `Version` property): 2 added `Watch`,
+/// `Unwatch` and `WindowChanged`.
+pub const VERSION: u32 = 2;
+
+/// The most windows one subscriber may watch one by one.
+const MAX_WATCHED: usize = 256;
 
 /// Where the shell's window pick is (`org.helixdesktop.WindowPick`).
 const SHELL: &str = "org.gnome.Shell";
@@ -57,6 +71,9 @@ pub enum What {
     Workspaces,
     /// The compositor itself: its X11 window manager, Xwayland's display.
     Compositor,
+    /// Someone started watching: note how the watched windows are now, so
+    /// what changes after `Watch` returns is told (null).
+    Watched,
 }
 
 /// A question for the compositor's thread and where its answer goes.
@@ -64,6 +81,94 @@ pub enum What {
 pub struct Query {
     pub what: What,
     pub reply: oneshot::Sender<Json>,
+}
+
+/// Who is sent `WindowChanged`: by unique bus name, the windows each
+/// watches (`None`: every window).
+#[derive(Debug, Default)]
+pub struct Watchers {
+    by_name: BTreeMap<String, Option<BTreeSet<u32>>>,
+}
+
+/// [`Watchers`], shared by the D-Bus side and the compositor.
+pub type SharedWatchers = Arc<Mutex<Watchers>>;
+
+pub fn lock(shared: &SharedWatchers) -> MutexGuard<'_, Watchers> {
+    shared.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Watchers {
+    /// `name` watches window `id` too (0: every window). False when it
+    /// watches too many one by one already.
+    pub fn watch(&mut self, name: &str, id: u32) -> bool {
+        let entry = self.by_name.entry(name.to_owned()).or_insert_with(|| Some(BTreeSet::new()));
+        match (id, entry) {
+            (0, entry) => *entry = None,
+            (_, None) => {}
+            (id, Some(ids)) => {
+                if ids.len() >= MAX_WATCHED && !ids.contains(&id) {
+                    return false;
+                }
+                ids.insert(id);
+            }
+        }
+        true
+    }
+
+    /// `name` watches nothing any more.
+    pub fn unwatch(&mut self, name: &str) {
+        self.by_name.remove(name);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.by_name.is_empty()
+    }
+
+    /// Whether someone watches every window.
+    pub fn every(&self) -> bool {
+        self.by_name.values().any(Option::is_none)
+    }
+
+    /// The windows watched one by one.
+    pub fn ids(&self) -> BTreeSet<u32> {
+        self.by_name.values().flatten().flatten().copied().collect()
+    }
+
+    /// Whether window `id` is watched.
+    pub fn wants(&self, id: u32) -> bool {
+        self.by_name.values().any(|ids| ids.as_ref().is_none_or(|ids| ids.contains(&id)))
+    }
+
+    /// Who watches window `id`.
+    pub fn to(&self, id: u32) -> Vec<String> {
+        self.by_name.iter().filter(|(_, ids)| ids.as_ref().is_none_or(|ids| ids.contains(&id))).map(|(name, _)| name.clone()).collect()
+    }
+}
+
+/// Tell `to` (each alone) that window `id` changed.
+pub async fn send_changed(conn: &Connection, id: u32, to: &[String]) -> zbus::Result<()> {
+    for name in to {
+        let Ok(dest) = BusName::try_from(name.as_str()) else { continue };
+        let emitter = SignalEmitter::new(conn, OBJECT_PATH)?.set_destination(dest);
+        if let Err(err) = Windows::window_changed(&emitter, id).await {
+            tracing::debug!(%err, name, "cannot send WindowChanged");
+        }
+    }
+    Ok(())
+}
+
+/// Drop subscribers when they leave the bus.
+pub async fn follow_owners(conn: &Connection, watchers: SharedWatchers) -> zbus::Result<tokio::task::JoinHandle<()>> {
+    let mut changes = DBusProxy::new(conn).await?.receive_name_owner_changed().await?;
+    Ok(tokio::spawn(async move {
+        while let Some(signal) = changes.next().await {
+            let Ok(args) = signal.args() else { continue };
+            let name = args.name().as_str();
+            if name.starts_with(':') && args.new_owner().is_none() {
+                lock(&watchers).unwatch(name);
+            }
+        }
+    }))
 }
 
 /// Whether a caller may look: the session's user, outside an app sandbox.
@@ -168,6 +273,8 @@ fn add_desktop_files(value: &mut Json, apps: &[(String, Option<String>)]) {
 /// The served object.
 pub struct Windows {
     pub compositor: Option<mpsc::UnboundedSender<CastRequest>>,
+    /// Who `WindowChanged` goes to.
+    pub watchers: SharedWatchers,
 }
 
 impl Windows {
@@ -252,6 +359,41 @@ impl Windows {
         Ok(text(&self.ask(What::Compositor).await?))
     }
 
+    /// Be sent `WindowChanged(id)` when window `id` changes (0: when any
+    /// window changes, appears or goes away), until `Unwatch` or until
+    /// leaving the bus. The signal goes to the caller alone.
+    async fn watch(&self, id: u32, #[zbus(header)] header: Header<'_>, #[zbus(connection)] conn: &Connection) -> fdo::Result<()> {
+        check(conn, &header).await?;
+        let sender = header.sender().ok_or_else(|| fdo::Error::AccessDenied("no sender".into()))?.to_owned();
+        if !lock(&self.watchers).watch(sender.as_str(), id) {
+            return Err(fdo::Error::LimitsExceeded(format!("watching {MAX_WATCHED} windows already (0 watches every window)")));
+        }
+        // It may have left before it was added (no NameOwnerChanged then).
+        let gone = match DBusProxy::new(conn).await {
+            Ok(dbus) => !dbus.name_has_owner(BusName::Unique(sender.clone())).await.unwrap_or(false),
+            Err(_) => false,
+        };
+        if gone {
+            lock(&self.watchers).unwatch(sender.as_str());
+            return Ok(());
+        }
+        self.ask(What::Watched).await.map(drop)
+    }
+
+    /// Stop `Watch`ing.
+    async fn unwatch(&self, #[zbus(header)] header: Header<'_>) {
+        if let Some(sender) = header.sender() {
+            lock(&self.watchers).unwatch(sender.as_str());
+        }
+    }
+
+    /// Window `id` changed (or appeared, or went away), apart from what
+    /// changes all the time (commit counts, how long ago things happened).
+    /// Sent only to `Watch`ers of it, each alone, at most every 50 ms per
+    /// window.
+    #[zbus(signal)]
+    pub async fn window_changed(emitter: &SignalEmitter<'_>, id: u32) -> zbus::Result<()>;
+
     #[zbus(property)]
     fn version(&self) -> u32 {
         VERSION
@@ -271,6 +413,33 @@ mod tests {
         // Another user never.
         assert!(!allowed(false, false));
         assert!(!allowed(false, true));
+    }
+
+    #[test]
+    fn watchers() {
+        let mut w = Watchers::default();
+        assert!(w.is_empty() && !w.wants(1));
+        assert!(w.watch(":1.5", 7));
+        assert!(w.watch(":1.5", 8));
+        assert!(w.wants(7) && w.wants(8) && !w.wants(9) && !w.every());
+        assert!(w.watch(":1.6", 0));
+        assert!(w.every() && w.wants(9));
+        assert_eq!(w.to(7), vec![":1.5".to_owned(), ":1.6".to_owned()]);
+        assert_eq!(w.to(9), vec![":1.6".to_owned()]);
+        assert_eq!(w.ids().into_iter().collect::<Vec<_>>(), vec![7, 8]);
+        // Watching every window, a window more changes nothing.
+        assert!(w.watch(":1.6", 3));
+        assert!(w.every());
+        w.unwatch(":1.6");
+        assert!(w.to(9).is_empty());
+        w.unwatch(":1.5");
+        assert!(w.is_empty());
+        // One by one, only so many.
+        for id in 1..=MAX_WATCHED as u32 {
+            assert!(w.watch(":1.7", id));
+        }
+        assert!(!w.watch(":1.7", 100_000));
+        assert!(w.watch(":1.7", 1), "already watched");
     }
 
     #[test]

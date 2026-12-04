@@ -110,6 +110,9 @@ pub enum Event {
     /// The pointer moved: tell these screen readers
     /// (`org.freedesktop.a11y.PointerLocator`).
     PointerMoved(Vec<String>),
+    /// Window `id` changed: tell these `org.helixdesktop.Windows`
+    /// watchers.
+    WindowChanged { id: u32, to: Vec<String> },
 }
 
 /// The running D-Bus services of the compositor.
@@ -160,6 +163,9 @@ pub struct MonitorControl {
     /// Screen readers' key watches and grabs, shared with the compositor's
     /// keyboard handling.
     pub keyboard_monitor: keyboard_monitor::Shared,
+    /// Who is told of window changes (`org.helixdesktop.Windows.Watch`),
+    /// shared with the compositor.
+    pub window_watchers: windows::SharedWatchers,
 }
 
 impl Default for MonitorControl {
@@ -173,6 +179,7 @@ impl Default for MonitorControl {
             cast: None,
             color_profiles: None,
             keyboard_monitor: Default::default(),
+            window_watchers: Default::default(),
         }
     }
 }
@@ -200,6 +207,7 @@ impl CompositorServices {
         let (color_profiles, gamma_for_profiles) = (control.color_profiles, control.gamma.clone());
         let gamma_for_clicks = control.gamma.clone();
         let keyboard_monitor = control.keyboard_monitor.clone();
+        let window_watchers = control.window_watchers.clone();
         let display_config = DisplayConfig::new(
             layout.clone(),
             control.applier,
@@ -234,7 +242,7 @@ impl CompositorServices {
             .serve_at(input_capture::OBJECT_PATH, input_capture::InputCapture { shared: captures.clone(), compositor: cast.clone() })?
             .serve_at(keyboard_monitor::OBJECT_PATH, keyboard_monitor::KeyboardMonitor { shared: keyboard_monitor.clone() })?
             .serve_at(keyboard_monitor::OBJECT_PATH, keyboard_monitor::PointerLocator { shared: keyboard_monitor.clone() })?
-            .serve_at(windows::OBJECT_PATH, windows::Windows { compositor: cast.clone() })?
+            .serve_at(windows::OBJECT_PATH, windows::Windows { compositor: cast.clone(), watchers: window_watchers.clone() })?
             .build()
             .await?;
         own(&conn, idle_monitor::BUS_NAME).await?;
@@ -254,6 +262,7 @@ impl CompositorServices {
             spawn_idle_timer(&conn, idle.clone())?,
             spawn_owner_watcher(&conn, idle.clone()).await?,
             keyboard_monitor::follow_owners(&conn, keyboard_monitor).await?,
+            windows::follow_owners(&conn, window_watchers).await?,
         ];
         if watch_backlight {
             tasks.push(spawn_backlight_watcher(&conn));
@@ -335,6 +344,7 @@ impl CompositorServices {
             Event::FocusTracking(_) => Ok(()),
             Event::KeyMonitor(report) => keyboard_monitor::send(&self.conn, &report).await,
             Event::PointerMoved(to) => keyboard_monitor::send_pointer_moved(&self.conn, &to).await,
+            Event::WindowChanged { id, to } => windows::send_changed(&self.conn, id, &to).await,
             Event::SwitchMonitor => {
                 self.switcher.press(&self.conn).await;
                 Ok(())

@@ -12,7 +12,18 @@
 //!
 //! With `RUST_LOG=helix_comp::windows=debug` each window's object is also
 //! logged when it is mapped, so a log shows what an app asked for.
+//!
+//! While someone `Watch`es (helixdesktop/desktop#336), every 50 ms the
+//! watched windows' objects are compared, without what changes all the
+//! time, with what they were, and their watchers are told of those that
+//! changed: at most 20 signals a second per window, and no work while
+//! nobody watches. A window's state has many sources (its client's
+//! requests, X11 properties, and Helix's own moves, focus, stacking and
+//! workspaces); comparing what is shown catches all of them, where
+//! counters bumped at each would miss any one forgotten.
 
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::time::{Duration, Instant};
 
 use helix_comp::windows::{Query, What};
@@ -36,11 +47,45 @@ pub const LOG_TARGET: &str = "helix_comp::windows";
 /// How many activations are kept per window.
 const ACTIVATIONS_KEPT: usize = 8;
 
-/// What only `helixctl` needs remembered: recent activations.
+/// What only `helixctl` needs remembered: recent activations, and what
+/// watched windows looked like.
 #[derive(Debug, Default)]
 pub struct InspectState {
     /// (window, when, how it was asked for, what came of it), oldest first.
     activations: Vec<(Window, Instant, &'static str, String)>,
+    /// Each watched window's [`fingerprint`], as last looked at.
+    fingerprints: HashMap<u32, u64>,
+    /// The windows there were when last looked (none: nobody watched).
+    seen: Option<HashSet<u32>>,
+}
+
+/// Keys that change all the time: left out of what watchers are told of
+/// (as `helixctl --watch` leaves them out unless `--all`).
+fn busy(key: &str) -> bool {
+    key.ends_with("ms_ago") || key == "commits" || key == "frame_callbacks_pending"
+}
+
+/// A window object without its [`busy`] keys, hashed.
+fn fingerprint(window: &Json) -> u64 {
+    fn walk(value: &Json, hasher: &mut std::collections::hash_map::DefaultHasher) {
+        match value {
+            Json::Object(map) => {
+                for (key, v) in map.iter().filter(|(key, _)| !busy(key)) {
+                    key.hash(hasher);
+                    walk(v, hasher);
+                }
+                '}'.hash(hasher);
+            }
+            Json::Array(items) => {
+                items.iter().for_each(|item| walk(item, hasher));
+                ']'.hash(hasher);
+            }
+            other => other.to_string().hash(hasher),
+        }
+    }
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    walk(window, &mut hasher);
+    hasher.finish()
 }
 
 fn rect(r: Rectangle<i32, Logical>) -> Json {
@@ -334,6 +379,10 @@ impl Helix {
                 window.and_then(|w| ids.iter().find(|(_, known)| *known == w).map(|(id, _)| json!(id))).unwrap_or(Json::Null)
             }
             What::Outputs => self.inspect_outputs(),
+            What::Watched => {
+                self.tell_window_watchers();
+                Json::Null
+            }
             What::Workspaces => {
                 let layout = self.workspaces.layout;
                 json!({ "count": layout.count, "active": layout.active })
@@ -371,6 +420,52 @@ impl Helix {
         )
     }
 
+    /// Every 50 ms: tell `org.helixdesktop.Windows` watchers which of
+    /// their windows changed, appeared or went away since last time.
+    pub fn tell_window_watchers(&mut self) {
+        let (every, watched) = {
+            let watchers = helix_comp::windows::lock(&self.window_watchers);
+            if watchers.is_empty() {
+                if self.inspect.seen.is_some() {
+                    self.inspect.fingerprints.clear();
+                    self.inspect.seen = None;
+                }
+                return;
+            }
+            (watchers.every(), watchers.ids())
+        };
+        let ids = self.windows_with_ids();
+        let before = self.inspect.seen.take();
+        let mut changed = Vec::new();
+        for (id, window) in &ids {
+            if !every && !watched.contains(id) {
+                continue;
+            }
+            let print = fingerprint(&self.describe_window(*id, window, &ids));
+            match self.inspect.fingerprints.insert(*id, print) {
+                Some(old) if old != print => changed.push(*id),
+                // A window that was not there before.
+                None if before.as_ref().is_some_and(|seen| !seen.contains(id)) => changed.push(*id),
+                _ => {}
+            }
+        }
+        let now: HashSet<u32> = ids.iter().map(|(id, _)| *id).collect();
+        let fingerprints = &mut self.inspect.fingerprints;
+        changed.extend(fingerprints.keys().filter(|id| !now.contains(id)).copied());
+        fingerprints.retain(|id, _| now.contains(id) && (every || watched.contains(id)));
+        self.inspect.seen = Some(now);
+        if changed.is_empty() {
+            return;
+        }
+        let watchers = helix_comp::windows::lock(&self.window_watchers);
+        for id in changed {
+            let to = watchers.to(id);
+            if !to.is_empty() {
+                let _ = self.events.send(helix_comp::Event::WindowChanged { id, to });
+            }
+        }
+    }
+
     /// An activation of `window` was decided (`how`: what asked for it).
     pub(super) fn note_activation(&mut self, window: &Window, how: &'static str, result: String) {
         let kept = &mut self.inspect.activations;
@@ -401,13 +496,22 @@ impl Helix {
         let (app_id, title) = super::window_list::describe(window);
         let surface = super::wm::surface_of(window);
         let wayland_client = surface.as_ref().and_then(|s| s.client());
-        let (pid, sandboxed) = match window.x11_surface() {
+        let (pid, sandboxed, sandboxed_app_id) = match window.x11_surface() {
             // _NET_WM_PID is the app's word: unknown when no such process.
-            Some(x) => (x.pid(), x.pid().filter(|pid| std::path::Path::new(&format!("/proc/{pid}")).exists()).map(helix_comp::client_socket::sandboxed)),
-            None => (
-                wayland_client.as_ref().and_then(|c| c.get_credentials(&self.display_handle).ok()).map(|c| c.pid.max(0) as u32),
-                wayland_client.as_ref().map(|c| c.get_data::<ClientState>().is_some_and(|s| s.sandboxed)),
-            ),
+            Some(x) => {
+                let process = x.pid().filter(|pid| std::path::Path::new(&format!("/proc/{pid}")).exists());
+                let sandboxed = process.map(helix_comp::client_socket::sandboxed);
+                let app_id = process.filter(|_| sandboxed == Some(true)).and_then(helix_comp::client_socket::sandboxed_app_id);
+                (x.pid(), sandboxed, app_id)
+            }
+            None => {
+                let state = wayland_client.as_ref().and_then(|c| c.get_data::<ClientState>());
+                (
+                    wayland_client.as_ref().and_then(|c| c.get_credentials(&self.display_handle).ok()).map(|c| c.pid.max(0) as u32),
+                    wayland_client.as_ref().map(|_| state.is_some_and(|s| s.sandboxed)),
+                    state.and_then(|s| s.sandboxed_app_id.clone()),
+                )
+            }
         };
         let focused = self.focused_window().as_ref() == Some(window);
         let shown = self.space.elements().any(|w| w == window);
@@ -445,6 +549,7 @@ impl Helix {
             "app_id": app_id,
             "pid": pid,
             "sandboxed": sandboxed,
+            "sandboxed_app_id": sandboxed_app_id,
             "kind": if window.x11_surface().is_some() { "x11" } else { "wayland" },
             "listed": unlisted.is_none(),
             "unlisted_because": unlisted,
@@ -622,5 +727,29 @@ impl Helix {
             "resize": action(resize_no.is_none(), if resize_no.is_none() { resize_ways } else { Vec::new() }, resize_no),
             "window_menu": action(menu_no.is_none(), if menu_no.is_none() { menu_ways } else { Vec::new() }, menu_no),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn watchers_are_not_told_of_what_changes_all_the_time() {
+        let window = json!({ "id": 3, "title": "a", "geometry": { "x": 0, "y": 0, "width": 10, "height": 10 },
+            "surface": { "commits": 5, "last_commit_ms_ago": 10, "frame_callbacks_pending": 1 }, "activations": [{ "ms_ago": 3, "by": "click" }] });
+        let mut busy = window.clone();
+        busy["surface"]["commits"] = json!(6);
+        busy["surface"]["last_commit_ms_ago"] = json!(0);
+        busy["surface"]["frame_callbacks_pending"] = json!(0);
+        busy["activations"][0]["ms_ago"] = json!(900);
+        assert_eq!(fingerprint(&window), fingerprint(&busy));
+        for (key, value) in [("title", json!("b")), ("geometry", json!({ "x": 1, "y": 0, "width": 10, "height": 10 })), ("activations", json!([{ "ms_ago": 3, "by": "keyboard" }]))] {
+            let mut changed = window.clone();
+            changed[key] = value;
+            assert_ne!(fingerprint(&window), fingerprint(&changed), "{key}");
+        }
+        // Moved between arrays: still a change.
+        assert_ne!(fingerprint(&json!({ "a": [1], "b": [] })), fingerprint(&json!({ "a": [], "b": [1] })));
     }
 }
