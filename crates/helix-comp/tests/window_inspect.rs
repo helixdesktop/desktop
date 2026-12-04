@@ -137,6 +137,87 @@ fn a_wayland_window() {
     }
 }
 
+/// Each Wayland window's latest requests and what Helix did with them
+/// (`wayland.requests`, helixdesktop/desktop#334), oldest first.
+#[test]
+fn a_wayland_windows_requests() {
+    use wayland_protocols::xdg::shell::client::xdg_toplevel::ResizeEdge;
+    let Some(session) = HeadlessSession::start(Options { comp: &comp(), shell: None, size: (1280, 800), settings: "", env: Vec::new() }) else { return };
+    let mut c = common::connect(&session);
+    let (main, ()) = c.toplevel((400, 300), |_, t| {
+        t.toplevel.set_title("Logged main".into());
+        t.toplevel.set_min_size(200, 150);
+    });
+    // A modal dialog of it, as GTK 3 makes one.
+    let (_dialog, _gtk) = c.toplevel((200, 100), |c, t| {
+        t.toplevel.set_title("Logged dialog".into());
+        let gtk = c.gtk_shell.get_gtk_surface(&t.surface, &c.qh, ());
+        gtk.set_modal();
+        t.toplevel.set_parent(Some(&main.toplevel));
+        gtk
+    });
+    main.toplevel.set_maximized();
+    c.roundtrip();
+    main.toplevel.unset_maximized();
+    c.roundtrip();
+    // Not full screen, and no press held: ignored.
+    main.toplevel.unset_fullscreen();
+    main.toplevel._move(&c.seat, 12345);
+    main.toplevel.resize(&c.seat, 12346, ResizeEdge::BottomRight);
+    main.toplevel.set_min_size(250, 180);
+    c.redraw(&main, (400, 300));
+    // An activation without a token, while its app has the focus.
+    let gtk_main = c.gtk_shell.get_gtk_surface(&main.surface, &c.qh, ());
+    gtk_main.present(0);
+    c.roundtrip();
+
+    let m = window_where(&session, "no main window", |w| w["title"] == "Logged main" && w["wayland"]["requests"].as_array().is_some_and(|r| r.len() >= 8));
+    let main_id = m["id"].clone();
+    let requests = m["wayland"]["requests"].as_array().unwrap();
+    let names: Vec<&str> = requests.iter().map(|r| r["request"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            "xdg_toplevel.set_min_size",
+            "xdg_toplevel.set_maximized",
+            "xdg_toplevel.unset_maximized",
+            "xdg_toplevel.unset_fullscreen",
+            "xdg_toplevel.move",
+            "xdg_toplevel.resize",
+            "xdg_toplevel.set_min_size",
+            "gtk_surface1.present",
+        ],
+        "{requests:#?}"
+    );
+    let results: Vec<&str> = requests.iter().map(|r| r["result"].as_str().unwrap()).collect();
+    assert_eq!(results, ["applied", "granted", "granted", "ignored", "ignored", "ignored", "applied", "granted"], "{requests:#?}");
+    assert_eq!(requests[0]["args"], serde_json::json!({ "width": 200, "height": 150 }));
+    assert_eq!(requests[3]["why"], "not maximized, tiled or full screen");
+    assert_eq!(requests[4]["args"], serde_json::json!({ "serial": 12345 }));
+    assert!(requests[4]["why"].as_str().unwrap().contains("serial"), "{requests:#?}");
+    assert_eq!(requests[5]["args"], serde_json::json!({ "serial": 12346, "edges": "bottom_right" }));
+    assert_eq!(requests[6]["args"], serde_json::json!({ "width": 250, "height": 180 }));
+    assert!(requests[7]["why"].as_str().unwrap().contains("own window"), "{requests:#?}");
+    let seqs: Vec<u64> = requests.iter().map(|r| r["seq"].as_u64().unwrap()).collect();
+    assert!(seqs.windows(2).all(|p| p[1] == p[0] + 1), "{seqs:?}");
+    assert!(requests.iter().all(|r| r["ms_ago"].is_u64()));
+
+    let d = window_where(&session, "no dialog", |w| w["title"] == "Logged dialog");
+    let requests = d["wayland"]["requests"].as_array().unwrap();
+    let names: Vec<&str> = requests.iter().map(|r| r["request"].as_str().unwrap()).collect();
+    assert_eq!(names, ["gtk_surface1.set_modal", "xdg_toplevel.set_parent"], "{requests:#?}");
+    assert_eq!(requests[1]["args"]["parent"], main_id);
+    assert_eq!(requests[1]["result"], "applied");
+
+    if let Some(out) = helixctl(&session, &["window", &main_id.to_string()]) {
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("wayland.requests (oldest first):\n"), "{text}");
+        assert!(text.contains("xdg_toplevel.set_maximized() → granted\n"), "{text}");
+        assert!(text.contains("xdg_toplevel.unset_fullscreen() → ignored (not maximized, tiled or full screen)\n"), "{text}");
+        assert!(!text.contains("wayland.requests.0"), "{text}");
+    }
+}
+
 #[test]
 fn x11_windows() {
     let Some(session) = xwm::session() else { return };

@@ -93,6 +93,18 @@ impl std::fmt::Display for Refusal {
     }
 }
 
+/// What came of an activation (for `helixctl`'s request log).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Activated {
+    Granted,
+    /// Its token refused, but the focused app's own window.
+    OwnWindow(Refusal),
+    /// Its token refused, but soon after a drop on its app.
+    AfterDrop(Refusal),
+    /// Refused: the window wants attention.
+    Refused(Refusal),
+}
+
 /// The app a surface (a press's focus, a window) belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Owner<C> {
@@ -308,42 +320,49 @@ impl Helix {
     /// unless the focused app is activating a window of its own, mark it
     /// wanting attention (and log why).
     /// `how`: what asked (for `helixctl`'s activation history).
-    pub(super) fn activate_or_attention(&mut self, window: &Window, result: Result<(), Refusal>, how: &'static str) {
+    pub(super) fn activate_or_attention(&mut self, window: &Window, result: Result<(), Refusal>, how: &'static str) -> Activated {
         let app = super::window_list::describe(window).0;
         let after_drop = self.take_drop_for(window);
-        let outcome = match result {
+        let activated = match result {
             Ok(()) => {
                 tracing::debug!(app, "activation granted");
                 self.focus_window(window);
-                "granted".to_owned()
+                Activated::Granted
             }
             Err(refusal) if self.focused_app_owns(window) => {
                 tracing::debug!(app, token = %refusal, "activation granted: the focused app's own window");
                 self.focus_window(window);
-                format!("granted: the focused app's own window (token: {refusal})")
+                Activated::OwnWindow(refusal)
             }
             Err(refusal) if after_drop => {
                 tracing::debug!(app, token = %refusal, "activation granted after a drop");
                 self.focus_window(window);
-                format!("granted after a drop (token: {refusal})")
+                Activated::AfterDrop(refusal)
             }
             Err(refusal) => {
                 tracing::info!(app, reason = %refusal, "activation refused; the window wants attention");
                 self.set_attention(window, true);
-                format!("refused: {refusal}; wants attention")
+                Activated::Refused(refusal)
             }
         };
+        let outcome = match &activated {
+            Activated::Granted => "granted".to_owned(),
+            Activated::OwnWindow(refusal) => format!("granted: the focused app's own window (token: {refusal})"),
+            Activated::AfterDrop(refusal) => format!("granted after a drop (token: {refusal})"),
+            Activated::Refused(refusal) => format!("refused: {refusal}; wants attention"),
+        };
         self.note_activation(window, how, outcome);
+        activated
     }
 
     /// `surface`'s window asks to be activated with `token` (an
-    /// `xdg_activation_v1` token, or `None`).
-    pub fn activate_with_token(&mut self, token: Option<&str>, surface: &WlSurface, how: &'static str) {
+    /// `xdg_activation_v1` token, or `None`): what came of it, if it is a
+    /// window.
+    pub fn activate_with_token(&mut self, token: Option<&str>, surface: &WlSurface, how: &'static str) -> Option<Activated> {
         let target = self.owner_of(surface);
         let result = self.use_token(token, target.as_ref());
-        if let Some(window) = self.window_for_surface(surface) {
-            self.activate_or_attention(&window, result, how);
-        }
+        let window = self.window_for_surface(surface)?;
+        Some(self.activate_or_attention(&window, result, how))
     }
 }
 
