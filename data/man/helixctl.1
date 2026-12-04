@@ -193,13 +193,13 @@ the X window id,
 .BR gtk_frame_extents ,
 and with Helix's own window manager
 .BR sync_request .
-They are the values the window manager keeps, as the app last wrote them;
-Smithay's window manager keeps fewer (its
-.B wm_protocols
-lists only
-.B WM_TAKE_FOCUS
-and
-.BR _NET_WM_SYNC_REQUEST ).
+They are the values the window manager keeps, as the app last wrote them,
+with either window manager. Atoms the window manager has no name for
+show as
+.RI \(dqatom\  N \(dq.
+Helix's own window manager keeps in
+.B net_wm_state
+only the states it acts on.
 .SH ACCESS
 Only the session's user may look, and only from outside an app sandbox
 (Flatpak, snap). Others get
