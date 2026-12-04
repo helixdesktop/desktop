@@ -99,8 +99,8 @@ With
 .B active
 or
 .BR pick :
-show the window, then a line for each property that changes, until the
-window goes away or Ctrl+C.
+show the window, then a line for each property that changes and for each
+new Wayland request it logs, until the window goes away or Ctrl+C.
 .TP
 .BI \-\-interval " MS"
 How often
@@ -171,7 +171,17 @@ and
 Wayland windows also have
 .BR wayland :
 the decoration mode, parent, minimum and maximum size, window geometry, the
-last configure sent and acknowledged, and the toplevel states.
+last configure sent and acknowledged, the toplevel states, and
+.BR requests :
+the window's latest (at most 16)
+.B xdg_toplevel
+and
+.B gtk_surface1
+requests, oldest first, each with its arguments (serials, sizes, edges, the
+parent's id), how long ago, and what Helix did
+.RB ( granted ", " applied ", " ignored " or " refused ,
+and why). Titles are not logged; minimum and maximum sizes are logged when a
+commit changes them.
 .PP
 X11 windows also have
 .BR x11 :

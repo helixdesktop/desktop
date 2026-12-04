@@ -64,7 +64,7 @@ fn xid(id: u32) -> String {
     format!("{id:#x}")
 }
 
-fn ms_since(t: Instant) -> u64 {
+pub(super) fn ms_since(t: Instant) -> u64 {
     t.elapsed().as_millis().min(u128::from(u64::MAX)) as u64
 }
 
@@ -480,6 +480,7 @@ impl Helix {
             .map(|s| s.capabilities.capabilities().map(|c| format!("{c:?}").to_lowercase()).collect())
             .unwrap_or_default();
         let parent = parent.and_then(|p| self.window_for_surface(&p)).and_then(|w| id_of(&w));
+        let requests = super::request_log::describe(surface, &|s| self.window_for_surface(s).and_then(|w| id_of(&w)));
         json!({
             // Helix offers no xdg-decoration (as mutter): Wayland apps draw
             // their own frames.
@@ -497,6 +498,7 @@ impl Helix {
             "capabilities": capabilities,
             // xdg-toplevel-tag is not offered.
             "tag": null,
+            "requests": requests,
         })
     }
 
