@@ -230,8 +230,13 @@ fn x11_windows() {
     x.set8(main, "WM_NAME", string, b"X main");
     x.set32(main, "_NET_WM_PID", cardinal, &[4242]);
     x.set8(main, "_NET_STARTUP_ID", x.atom("UTF8_STRING"), b"helixctl-test_TIME1234");
-    x.set32(main, "_MOTIF_WM_HINTS", x.atom("_MOTIF_WM_HINTS"), &[2, 0, 0, 0, 0]);
-    x.set_atoms(main, "WM_PROTOCOLS", &["WM_DELETE_WINDOW", "WM_TAKE_FOCUS"]);
+    // Decorations off, input mode and status set: both window managers
+    // show all five words, as written (#335).
+    x.set32(main, "_MOTIF_WM_HINTS", x.atom("_MOTIF_WM_HINTS"), &[2 | 4 | 8, 0, 0, 1, 1]);
+    x.set_atoms(main, "WM_PROTOCOLS", &["WM_DELETE_WINDOW", "WM_TAKE_FOCUS", "_NET_WM_PING"]);
+    // Set before mapping: kept (Smithay's window manager keeps the one
+    // neither knows as well; Helix's own keeps only states it acts on).
+    x.set_atoms(main, "_NET_WM_STATE", &["_NET_WM_STATE_SKIP_PAGER", "HELIX_TEST_STATE"]);
     // WM_NORMAL_HINTS: PMinSize | PMaxSize, 200×100 both.
     let mut hints = vec![0u32; 18];
     hints[0] = 16 | 32;
@@ -246,7 +251,8 @@ fn x11_windows() {
     let dialog = x.window();
     x.set8(dialog, "WM_CLASS", string, b"inspected\0Inspected\0");
     x.set8(dialog, "WM_NAME", string, b"X dialog");
-    x.set_atoms(dialog, "_NET_WM_WINDOW_TYPE", &["_NET_WM_WINDOW_TYPE_DIALOG"]);
+    // The whole list, in order, a type no window manager knows first.
+    x.set_atoms(dialog, "_NET_WM_WINDOW_TYPE", &["_KDE_NET_WM_WINDOW_TYPE_OVERRIDE", "_NET_WM_WINDOW_TYPE_DIALOG", "_NET_WM_WINDOW_TYPE_NORMAL"]);
     x.set32(dialog, "WM_TRANSIENT_FOR", AtomEnum::WINDOW, &[main]);
     x.conn.map_window(dialog).unwrap();
     x.flush();
@@ -267,18 +273,24 @@ fn x11_windows() {
     assert_eq!(m["x11"]["wm_class"], serde_json::json!(["inspected", "Inspected"]));
     assert_eq!(m["x11"]["net_wm_pid"], 4242);
     assert_eq!(m["x11"]["net_startup_id"], "helixctl-test_TIME1234");
-    assert_eq!(m["x11"]["motif_wm_hints"]["decorations"], 0, "{:#}", m["x11"]);
+    let motif = serde_json::json!({ "flags": 14, "functions": null, "decorations": 0, "input_mode": 1, "status": 1 });
+    assert_eq!(m["x11"]["motif_wm_hints"], motif, "{:#}", m["x11"]);
     assert_eq!(m["x11"]["wm_normal_hints"]["min_size"], serde_json::json!([200, 100]), "{:#}", m["x11"]);
     assert_eq!(m["x11"]["wm_normal_hints"]["max_size"], serde_json::json!([200, 100]));
-    assert!(m["x11"]["wm_protocols"].as_array().unwrap().contains(&Json::from("WM_TAKE_FOCUS")), "{:#}", m["x11"]);
-    if wm == "helix" {
-        assert!(m["x11"]["wm_protocols"].as_array().unwrap().contains(&Json::from("WM_DELETE_WINDOW")));
+    assert_eq!(m["x11"]["wm_protocols"], serde_json::json!(["WM_DELETE_WINDOW", "WM_TAKE_FOCUS", "_NET_WM_PING"]), "{:#}", m["x11"]);
+    let states = m["x11"]["net_wm_state"].as_array().unwrap();
+    assert!(states.contains(&Json::from("_NET_WM_STATE_SKIP_PAGER")), "{:#}", m["x11"]);
+    if wm == "smithay" {
+        // Atoms neither window manager knows are shown by number.
+        let unknown = format!("atom {}", x.atom("HELIX_TEST_STATE"));
+        assert!(states.contains(&Json::from(unknown.as_str())), "{:#}", m["x11"]);
     }
     assert_eq!(m["frame"]["drawn_by"], "client", "no decorations asked for: {:#}", m["frame"]);
     assert!(m["frame"]["why"].as_str().unwrap().contains("_MOTIF_WM_HINTS"));
     assert_eq!(m["actions"]["resize"]["allowed"], false, "{:#}", m["actions"]);
 
-    assert_eq!(d["x11"]["net_wm_window_type"], serde_json::json!(["_NET_WM_WINDOW_TYPE_DIALOG"]));
+    let override_type = format!("atom {}", x.atom("_KDE_NET_WM_WINDOW_TYPE_OVERRIDE"));
+    assert_eq!(d["x11"]["net_wm_window_type"], serde_json::json!([override_type, "_NET_WM_WINDOW_TYPE_DIALOG", "_NET_WM_WINDOW_TYPE_NORMAL"]), "{:#}", d["x11"]);
     assert_eq!(d["x11"]["wm_transient_for"], format!("{main:#x}"));
     assert_eq!(d["parent"], main_id);
     assert_eq!(d["frame"]["drawn_by"], "helix", "{:#}", d["frame"]);

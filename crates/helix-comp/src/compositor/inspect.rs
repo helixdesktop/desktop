@@ -169,50 +169,21 @@ fn x11_properties(x: &X11Window) -> Json {
     });
     let extra = match x {
         X11Window::Smithay(s) => {
-            let mut state = Vec::new();
-            for (on, name) in [
-                (s.is_modal(), "_NET_WM_STATE_MODAL"),
-                (s.is_maximized(), "_NET_WM_STATE_MAXIMIZED_HORZ"),
-                (s.is_maximized(), "_NET_WM_STATE_MAXIMIZED_VERT"),
-                (s.is_fullscreen(), "_NET_WM_STATE_FULLSCREEN"),
-                (s.is_hidden(), "_NET_WM_STATE_HIDDEN"),
-                (s.is_above(), "_NET_WM_STATE_ABOVE"),
-                (s.is_below(), "_NET_WM_STATE_BELOW"),
-                (s.is_skip_taskbar(), "_NET_WM_STATE_SKIP_TASKBAR"),
-                (s.is_skip_pager(), "_NET_WM_STATE_SKIP_PAGER"),
-                (s.is_sticky(), "_NET_WM_STATE_STICKY"),
-                (s.is_shaded(), "_NET_WM_STATE_SHADED"),
-                (s.demands_attention(), "_NET_WM_STATE_DEMANDS_ATTENTION"),
-                (s.is_activated(), "_NET_WM_STATE_FOCUSED"),
-            ] {
-                if on {
-                    state.push(name);
-                }
-            }
-            state.sort_unstable();
-            let m = s.motif_hints();
-            let mut protocols = Vec::new();
-            if matches!(s.input_model(), smithay::xwayland::xwm::WmInputModel::LocallyActive | smithay::xwayland::xwm::WmInputModel::GloballyActive) {
-                protocols.push("WM_TAKE_FOCUS");
-            }
-            if s.sync_request_supported() {
-                protocols.push("_NET_WM_SYNC_REQUEST");
-            }
+            // The atoms as the client wrote them, named as Helix's own
+            // window manager names them (#335).
+            let names = |atoms: Vec<u32>| atoms.into_iter().map(|atom| s.atom_name(atom).map_or_else(|| format!("atom {atom}"), str::to_owned)).collect::<Vec<_>>();
+            let mut state = names(s.net_state_atoms());
+            state.sort();
             let hints = s.hints();
             json!({
                 "window_manager": "smithay",
                 "managed": !s.is_override_redirect(),
                 "mapped": s.is_mapped(),
-                // Smithay's window manager keeps the first type it knows.
-                "net_wm_window_type": s.window_type().map(window_type_atom).into_iter().collect::<Vec<_>>(),
+                "net_wm_window_type": names(s.window_type_atoms()),
                 "net_wm_state": state,
                 "wm_normal_hints": size_hints(s.size_hints().as_ref()),
-                "motif_wm_hints": json!({
-                    "functions": m.functions.map(|f| f.bits()),
-                    "decorations": m.decorations.map(|d| d.bits()),
-                }),
-                // Smithay's window manager tells only these apart.
-                "wm_protocols": protocols,
+                "motif_wm_hints": motif(&s.motif_hints_raw()),
+                "wm_protocols": names(s.protocol_atoms()),
                 "net_startup_id": s.startup_id(),
                 "wm_hints": hints.map(|h| json!({
                     "input": h.input,

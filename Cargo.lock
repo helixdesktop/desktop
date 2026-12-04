@@ -3164,7 +3164,7 @@ checksum = "149309498a5f7334b12ddae0cad8aba81ce785fe91755068867e017cf98fee46"
 [[package]]
 name = "smithay"
 version = "0.7.0"
-source = "git+https://github.com/helixdesktop/smithay?rev=54ab115f917395011b1fdae4c8fea79ffa953493#54ab115f917395011b1fdae4c8fea79ffa953493"
+source = "git+https://github.com/helixdesktop/smithay?rev=b4fc8eb218baf9b76b720c7e4cb8b13985b80677#b4fc8eb218baf9b76b720c7e4cb8b13985b80677"
 dependencies = [
  "appendlist",
  "bitflags 2.13.2",
