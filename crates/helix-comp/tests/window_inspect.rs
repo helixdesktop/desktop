@@ -137,6 +137,154 @@ fn a_wayland_window() {
     }
 }
 
+/// The next `WindowChanged` on `signals` (its id and destination), or
+/// none within `wait`.
+async fn next_change(signals: &mut zbus::MessageStream, wait: Duration) -> Option<(u32, Option<String>)> {
+    use futures_util::StreamExt;
+    let message = tokio::time::timeout(wait, signals.next()).await.ok()??.ok()?;
+    let destination = message.header().destination().map(|d| d.to_string());
+    Some((message.body().deserialize::<u32>().ok()?, destination))
+}
+
+#[test]
+fn watching_a_window() {
+    let Some(session) = HeadlessSession::start(Options { comp: &comp(), shell: None, size: (1280, 800), settings: "", env: Vec::new() }) else { return };
+    let mut c = common::connect(&session);
+    let (t, ()) = c.toplevel((300, 200), |_, t| t.toplevel.set_title("Watched".into()));
+    let id = window_where(&session, "no watched window", |w| w["title"] == "Watched")["id"].as_u64().unwrap() as u32;
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    // The connections below are dropped in the runtime (also on a failure).
+    let _in_runtime = rt.enter();
+    let address = session.bus().address().to_owned();
+    let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface(BUS).unwrap().member("WindowChanged").unwrap().build();
+    let (watcher, mut signals, _bystander, mut overheard) = rt.block_on(async {
+        let watcher = zbus::connection::Builder::address(address.as_str()).unwrap().build().await.unwrap();
+        let signals = zbus::MessageStream::for_match_rule(rule.clone(), &watcher, None).await.unwrap();
+        let version: u32 = zbus::Proxy::new(&watcher, BUS, PATH, BUS).await.unwrap().get_property("Version").await.unwrap();
+        assert!(version >= 2, "Watch is in version 2");
+        watcher.call_method(Some(BUS), PATH, Some(BUS), "Watch", &(id,)).await.unwrap();
+        // Another caller with the same match rule but no Watch.
+        let bystander = zbus::connection::Builder::address(address.as_str()).unwrap().build().await.unwrap();
+        let overheard = zbus::MessageStream::for_match_rule(rule.clone(), &bystander, None).await.unwrap();
+        (watcher, signals, bystander, overheard)
+    });
+    let me = watcher.unique_name().unwrap().to_string();
+
+    // Nothing changed: nothing is said (commits alone are not changes).
+    // (Once the window has settled: its first configures acked.)
+    loop {
+        c.roundtrip();
+        if rt.block_on(next_change(&mut signals, Duration::from_millis(400))).is_none() {
+            break;
+        }
+    }
+    t.surface.commit();
+    c.roundtrip();
+    assert_eq!(rt.block_on(next_change(&mut signals, Duration::from_millis(400))), None);
+    // A new title: said, to the watcher alone.
+    t.toplevel.set_title("Watched, renamed".into());
+    t.surface.commit();
+    c.roundtrip();
+    assert_eq!(rt.block_on(next_change(&mut signals, Duration::from_secs(5))), Some((id, Some(me.clone()))));
+    assert_eq!(json(&session, "GetWindow", Some(id))["title"], "Watched, renamed");
+    assert_eq!(rt.block_on(next_change(&mut overheard, Duration::from_millis(300))), None, "a caller that did not Watch heard it");
+
+    // helixctl --watch hears of it too (a line per change, then the window
+    // going away).
+    let watching = sibling_binary("helixctl").map(|program| {
+        let mut child = Command::new(program)
+            .args(["window", &id.to_string(), "--watch"])
+            .env("DBUS_SESSION_BUS_ADDRESS", session.bus().address())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (lines_tx, lines) = std::sync::mpsc::channel();
+        let stdout = child.stdout.take().unwrap();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
+                let _ = lines_tx.send(line);
+            }
+        });
+        // Until it watches.
+        let mut text = String::new();
+        while !text.contains("Watching window") {
+            let line = lines.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| panic!("helixctl never watched: {text}"));
+            text.push_str(&line);
+            text.push('\n');
+        }
+        (child, lines, text)
+    });
+    t.toplevel.set_title("Watched, again".into());
+    t.surface.commit();
+    c.roundtrip();
+    assert_eq!(rt.block_on(next_change(&mut signals, Duration::from_secs(5))), Some((id, Some(me.clone()))));
+    let mut watching = watching;
+    if let Some((_, lines, text)) = watching.as_mut() {
+        // helixctl printed the change (before the window goes).
+        while !text.contains("Watched, again") {
+            let line = lines.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| panic!("helixctl did not show the change: {text}"));
+            text.push_str(&line);
+            text.push('\n');
+        }
+    }
+
+    // Gone: said once more.
+    t.toplevel.destroy();
+    t.xdg.destroy();
+    t.surface.destroy();
+    c.roundtrip();
+    assert_eq!(rt.block_on(next_change(&mut signals, Duration::from_secs(5))), Some((id, Some(me))));
+    if let Some((child, lines, mut text)) = watching {
+        let out = child.wait_with_output().unwrap();
+        text.extend(lines.iter().map(|l| l + "\n"));
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(text.contains("title: \"Watched, renamed\" → \"Watched, again\""), "{text}");
+        assert!(text.contains(&format!("window {id} is gone")), "{text}");
+    }
+
+    // After Unwatch, nothing more.
+    let (t2, ()) = c.toplevel((300, 200), |_, t| t.toplevel.set_title("Second".into()));
+    let second = window_where(&session, "no second window", |w| w["title"] == "Second")["id"].as_u64().unwrap() as u32;
+    rt.block_on(async {
+        watcher.call_method(Some(BUS), PATH, Some(BUS), "Watch", &(0u32,)).await.unwrap();
+    });
+    loop {
+        c.roundtrip();
+        if rt.block_on(next_change(&mut signals, Duration::from_millis(400))).is_none() {
+            break;
+        }
+    }
+    t2.toplevel.set_title("Second, renamed".into());
+    t2.surface.commit();
+    c.roundtrip();
+    assert_eq!(rt.block_on(next_change(&mut signals, Duration::from_secs(5))).map(|(id, _)| id), Some(second), "watching every window");
+    rt.block_on(async {
+        watcher.call_method(Some(BUS), PATH, Some(BUS), "Unwatch", &()).await.unwrap();
+    });
+    t2.toplevel.set_title("Second, unwatched".into());
+    t2.surface.commit();
+    c.roundtrip();
+    assert_eq!(rt.block_on(next_change(&mut signals, Duration::from_millis(400))), None);
+}
+
+/// Run by [`sandboxed_watchers`] inside the sandbox: try to `Watch`.
+#[test]
+fn sandboxed_watch_helper() {
+    let Ok(address) = std::env::var("HELIX_INSPECT_BUS") else { return };
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let answer = rt.block_on(async {
+        let conn = zbus::connection::Builder::address(address.as_str()).unwrap().build().await.unwrap();
+        conn.call_method(Some(BUS), PATH, Some(BUS), "Watch", &(0u32,)).await
+    });
+    match answer {
+        Ok(_) => println!("ANSWER allowed"),
+        Err(zbus::Error::MethodError(name, _, _)) => println!("ANSWER refused {name}"),
+        Err(err) => println!("ANSWER refused {err}"),
+    }
+}
+
 /// Each Wayland window's latest requests and what Helix did with them
 /// (`wayland.requests`, helixdesktop/desktop#334), oldest first.
 #[test]
@@ -342,7 +490,7 @@ fn shell_schema(dir: &std::path::Path) -> bool {
 
 /// Ask from inside a bwrap sandbox (another root, as Flatpak's); `None`
 /// when bwrap cannot run here.
-fn ask_sandboxed(session: &HeadlessSession) -> Option<String> {
+fn ask_sandboxed(session: &HeadlessSession, helper: &str) -> Option<String> {
     let address = session.bus().address().to_owned();
     let socket = address.strip_prefix("unix:path=")?.split(',').next()?.to_owned();
     let me = std::env::current_exe().unwrap();
@@ -351,7 +499,7 @@ fn ask_sandboxed(session: &HeadlessSession) -> Option<String> {
     cmd.args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]);
     cmd.arg("--bind").arg(&socket).arg(&socket);
     cmd.arg("--ro-bind").arg(&me).arg("/test");
-    cmd.args(["--unshare-pid", "--die-with-parent", "/test", "--exact", "sandboxed_caller_helper", "--nocapture", "--test-threads=1"]);
+    cmd.args(["--unshare-pid", "--die-with-parent", "/test", "--exact", helper, "--nocapture", "--test-threads=1"]);
     cmd.env("HELIX_INSPECT_BUS", &address);
     let out = cmd.output().ok()?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -375,14 +523,17 @@ fn sandboxed_callers() {
     let settings = "[org/gnome/shell]\ndevelopment-tools=false\n";
     let Some(session) = HeadlessSession::start(Options { comp: &comp(), shell: None, size: (800, 600), settings, env: env() }) else { return };
     assert!(call_on(session.bus().address(), "ListWindows", None).is_ok(), "an unsandboxed caller of the user was refused");
-    let Some(answer) = ask_sandboxed(&session) else { return };
+    let Some(answer) = ask_sandboxed(&session, "sandboxed_caller_helper") else { return };
     assert!(answer.starts_with("refused org.freedesktop.DBus.Error.AccessDenied"), "{answer}");
     drop(session);
     // On (GNOME's default, where GNOME Shell lets sandboxed apps in):
     // still refused (helixdesktop/desktop#337).
     let Some(session) = HeadlessSession::start(Options { comp: &comp(), shell: None, size: (800, 600), settings: "", env: env() }) else { return };
     assert!(call_on(session.bus().address(), "ListWindows", None).is_ok(), "an unsandboxed caller of the user was refused");
-    let Some(answer) = ask_sandboxed(&session) else { return };
+    let Some(answer) = ask_sandboxed(&session, "sandboxed_caller_helper") else { return };
+    assert!(answer.starts_with("refused org.freedesktop.DBus.Error.AccessDenied"), "{answer}");
+    // Nor may it Watch (WindowChanged goes only to watchers).
+    let answer = ask_sandboxed(&session, "sandboxed_watch_helper").expect("bwrap ran a moment ago");
     assert!(answer.starts_with("refused org.freedesktop.DBus.Error.AccessDenied"), "{answer}");
     let _ = std::fs::remove_dir_all(&schemas);
 }

@@ -98,6 +98,34 @@ pub fn sandboxed_process(label: Option<&str>, root: &Path, own_root: &Path) -> b
     }
 }
 
+/// The app id of process `pid`'s sandbox, as GNOME's `sandboxed-app-id`
+/// (mutter's `meta_window_get_sandboxed_app_id`): a Flatpak's
+/// `/.flatpak-info` `[Application]` `name` (as xdg-desktop-portal reads
+/// it), or a snap's name from its AppArmor label (`snap.<name>.<app>`, as
+/// mutter reads it). None outside a sandbox, or when it can't be told.
+pub fn sandboxed_app_id(pid: u32) -> Option<String> {
+    let label = std::fs::read_to_string(format!("/proc/{pid}/attr/apparmor/current")).or_else(|_| std::fs::read_to_string(format!("/proc/{pid}/attr/current"))).ok();
+    sandboxed_app_id_of(label.as_deref(), Path::new(&format!("/proc/{pid}/root")))
+}
+
+/// [`sandboxed_app_id`] for a process with security label `label` and
+/// root directory `root` (as `/proc/PID/root`).
+pub fn sandboxed_app_id_of(label: Option<&str>, root: &Path) -> Option<String> {
+    if let Ok(info) = std::fs::read_to_string(root.join(".flatpak-info")) {
+        let mut application = false;
+        for line in info.lines().map(str::trim) {
+            if line.starts_with('[') {
+                application = line == "[Application]";
+            } else if let Some(name) = line.strip_prefix("name=").filter(|_| application) {
+                return Some(name.trim().to_owned()).filter(|n| !n.is_empty());
+            }
+        }
+        return None;
+    }
+    let snap = label?.trim_end_matches(['\0', '\n']).strip_prefix("snap.")?;
+    snap.split('.').next().filter(|name| !name.is_empty()).map(str::to_owned)
+}
+
 /// Process `pid`'s command name (`/proc/<pid>/comm`).
 pub fn command_of(pid: u32) -> String {
     std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|c| c.trim_end().to_owned()).unwrap_or_default()
@@ -200,6 +228,19 @@ mod tests {
         assert!(sandboxed_process(None, &other, &host));
         assert!(sandboxed_process(None, &dir.join("gone"), &host));
         assert!(!sandboxed(std::process::id()), "this test");
+        // The app id GNOME calls `sandboxed-app-id`.
+        use super::sandboxed_app_id_of;
+        assert_eq!(sandboxed_app_id_of(None, &flatpak).as_deref(), Some("org.example.App"));
+        std::fs::write(flatpak.join(".flatpak-info"), "[Instance]\nname=wrong\n\n[Application]\nruntime=runtime/x\nname=org.example.Other\n").unwrap();
+        assert_eq!(sandboxed_app_id_of(None, &flatpak).as_deref(), Some("org.example.Other"), "only [Application]'s name");
+        std::fs::write(flatpak.join(".flatpak-info"), "[Context]\nshared=network;\n").unwrap();
+        assert_eq!(sandboxed_app_id_of(None, &flatpak), None);
+        assert_eq!(sandboxed_app_id_of(Some("snap.firefox.firefox (enforce)\n"), &host).as_deref(), Some("firefox"));
+        assert_eq!(sandboxed_app_id_of(Some("snap.code_insiders.code (complain)\0"), &host).as_deref(), Some("code_insiders"), "a snap instance");
+        assert_eq!(sandboxed_app_id_of(Some("unconfined\n"), &host), None);
+        assert_eq!(sandboxed_app_id_of(None, &host), None);
+        assert_eq!(sandboxed_app_id_of(None, &other), None, "another root, but no app id to tell");
+        assert_eq!(super::sandboxed_app_id(std::process::id()), None, "this test");
         let _ = std::fs::remove_dir_all(&dir);
     }
     use std::io::Write;

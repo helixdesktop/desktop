@@ -102,6 +102,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .handle()
         .insert_source(smithay::reexports::calloop::timer::Timer::immediate(), |_, _, state| {
             state.wm_tick();
+            state.tell_window_watchers();
             smithay::reexports::calloop::timer::TimeoutAction::ToDuration(std::time::Duration::from_millis(50))
         })
         .map_err(|e| format!("cannot start the window-management timer: {e}"))?;
@@ -228,7 +229,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         })
         .map_err(|e| format!("cannot follow focus for the magnifier: {e}"))?;
-    start_dbus_thread(socket, monitors, matches!(backend, Backend::Drm), events_rx, xdisplay_rx, apply_tx, gamma_tx, cast_tx, track_tx, state.keyboard_monitor.clone());
+    start_dbus_thread(socket, monitors, matches!(backend, Backend::Drm), events_rx, xdisplay_rx, apply_tx, gamma_tx, cast_tx, track_tx, state.keyboard_monitor.clone(), state.window_watchers.clone());
 
     stop_on_signals(state.loop_signal.clone());
 
@@ -336,6 +337,7 @@ fn start_dbus_thread(
     cast_to_compositor: smithay::reexports::calloop::channel::Sender<CastRequest>,
     track_to_compositor: smithay::reexports::calloop::channel::Sender<helix_comp::focus_tracking::TrackPoint>,
     keyboard_monitor: helix_comp::keyboard_monitor::Shared,
+    window_watchers: helix_comp::windows::SharedWatchers,
 ) {
     std::thread::Builder::new()
         .name("helix-comp-dbus".into())
@@ -386,6 +388,7 @@ fn start_dbus_thread(
                     // colord alone.
                     color_profiles: if ddc { zbus::Connection::system().await.ok() } else { None },
                     keyboard_monitor,
+                    window_watchers,
                     ..MonitorControl::default()
                 };
                 let services = match zbus::connection::Builder::session() {

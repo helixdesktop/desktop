@@ -100,18 +100,24 @@ With
 or
 .BR pick :
 show the window, then a line for each property that changes and for each
-new Wayland request it logs, until the window goes away or Ctrl+C.
+new Wayland request it logs, until the window goes away or Ctrl+C. The
+compositor says when the window changed (at most 20 times a second); a
+compositor too old to say is asked every
+.BR \-\-interval .
 .TP
 .BI \-\-interval " MS"
 How often
 .B \-\-watch
-looks, in milliseconds (default 250).
+asks, in milliseconds (default 250), when the compositor cannot say when
+the window changed, and with
+.BR \-\-all .
 .TP
 .B \-\-all
 With
 .BR \-\-watch ,
 also show properties that change all the time (commit counts, how long ago
-things happened).
+things happened). The window is then asked for every
+.BR \-\-interval .
 .TP
 .BR \-h ", " \-\-help
 Show a summary of commands and options.
@@ -127,7 +133,9 @@ Each window has, among others:
 (the app's desktop file as the shell matches it),
 .BR pid ,
 .B sandboxed
-(Flatpak or snap),
+(Flatpak or snap) and
+.B sandboxed_app_id
+(the Flatpak's app id or the snap's name),
 .B kind
 .RB ( wayland " or " x11 ),
 .B listed

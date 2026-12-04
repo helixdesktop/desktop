@@ -94,6 +94,11 @@ pub fn windows_reply(windows: &Json) -> HashMap<u64, HashMap<String, OwnedValue>
             if let Some(class) = class.filter(|c| !c.is_empty()) {
                 props.insert("wm-class".to_owned(), owned(Value::from(class.to_owned())));
             }
+            // A Flatpak's app id or a snap's name (as mutter's
+            // `get_sandboxed_app_id`); left out outside a sandbox.
+            if let Some(app) = w["sandboxed_app_id"].as_str().filter(|a| !a.is_empty()) {
+                props.insert("sandboxed-app-id".to_owned(), owned(Value::from(app.to_owned())));
+            }
             Some((id, props))
         })
         .collect()
@@ -173,14 +178,19 @@ mod tests {
     fn gnome_window_and_app_maps() {
         let windows = serde_json::json!([
             { "id": 3, "listed": true, "kind": "wayland", "app_id": "org.gnome.Nautilus", "desktop_file": "org.gnome.Nautilus.desktop",
-              "title": "Home", "shown": true, "focused": true, "geometry": { "x": 0, "y": 0, "width": 800, "height": 600 } },
+              "title": "Home", "shown": true, "focused": true, "geometry": { "x": 0, "y": 0, "width": 800, "height": 600 }, "sandboxed_app_id": null },
+            { "id": 6, "listed": true, "kind": "wayland", "app_id": "org.example.Flat", "desktop_file": "org.example.Flat.desktop", "sandboxed_app_id": "org.example.Flat",
+              "title": "Flat", "shown": true, "focused": false, "geometry": { "x": 0, "y": 0, "width": 300, "height": 200 } },
             { "id": 4, "listed": true, "kind": "x11", "app_id": "XTerm", "desktop_file": null, "title": "",
               "shown": false, "focused": false, "geometry": { "x": 0, "y": 0, "width": 484, "height": 316 }, "x11": { "wm_class": ["xterm", "XTerm"] } },
             { "id": 5, "listed": false, "kind": "x11", "app_id": "XTerm", "title": "menu", "shown": true, "focused": false }
         ]);
         let reply = windows_reply(&windows);
-        assert_eq!(reply.len(), 2, "override-redirect and other unlisted windows are left out");
+        assert_eq!(reply.len(), 3, "override-redirect and other unlisted windows are left out");
         let get = |id: u64, key: &str| reply[&id].get(key).map(|v| Value::from(v.try_clone().unwrap()));
+        assert_eq!(get(6, "sandboxed-app-id"), Some(Value::from("org.example.Flat")));
+        assert_eq!(get(3, "sandboxed-app-id"), None, "not sandboxed: left out, as GNOME does");
+        assert_eq!(get(4, "sandboxed-app-id"), None);
         assert_eq!(get(3, "app-id"), Some(Value::from("org.gnome.Nautilus.desktop")));
         assert_eq!(get(3, "client-type"), Some(Value::from(0u32)));
         assert_eq!(get(3, "has-focus"), Some(Value::from(true)));
@@ -193,7 +203,7 @@ mod tests {
         assert_eq!(get(4, "title"), None, "no title: left out, as GNOME does");
         assert_eq!(get(4, "wm-class"), Some(Value::from("XTerm")));
         let apps = apps_reply(&windows);
-        assert_eq!(apps.len(), 2);
+        assert_eq!(apps.len(), 3);
         assert!(apps["org.gnome.Nautilus.desktop"].contains_key("active-on-seats"));
         assert!(apps["window:4"].is_empty());
     }

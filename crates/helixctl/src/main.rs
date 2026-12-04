@@ -38,7 +38,8 @@ Options:
   --json             Print the compositor's JSON (the stable format)
   --watch            With window, active or pick: keep printing what changes
                      and the window's new Wayland requests (Ctrl+C stops)
-  --interval MS      How often --watch looks (default 250)
+  --interval MS      How often --watch asks when the compositor cannot say
+                     when a window changed, and with --all (default 250)
   --all              With --watch: also changes that happen all the time
                      (commit counts, how long ago things happened)
   -h, --help         This help
@@ -425,9 +426,42 @@ fn print_json(value: &Json) {
     print(&format!("{}\n", serde_json::to_string_pretty(value).unwrap_or_default()));
 }
 
-/// Print `id`'s changes until it goes away.
+/// `WindowChanged` signals, after `Watch(id)`; `None` when the compositor
+/// has no `Watch` (older than interface version 2), so `--watch` polls.
+async fn subscribe(conn: &zbus::Connection, id: u32) -> Result<Option<zbus::MessageStream>, Failure> {
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface(IFACE)
+        .and_then(|r| r.path(PATH))
+        .and_then(|r| r.member("WindowChanged"))
+        .map_err(|e| Failure(e.to_string(), 1))?
+        .build();
+    let signals = zbus::MessageStream::for_match_rule(rule, conn, None).await.map_err(failure)?;
+    match conn.call_method(Some(BUS), PATH, Some(IFACE), "Watch", &(id,)).await {
+        Ok(_) => Ok(Some(signals)),
+        Err(zbus::Error::MethodError(name, _, _)) if name.as_str() == "org.freedesktop.DBus.Error.UnknownMethod" => Ok(None),
+        Err(err) => Err(failure(err)),
+    }
+}
+
+/// Wait for `WindowChanged(id)`.
+async fn changed(signals: &mut zbus::MessageStream, id: u32) -> Result<(), Failure> {
+    use futures_util::StreamExt;
+    while let Some(message) = signals.next().await {
+        let Ok(message) = message else { continue };
+        if message.body().deserialize::<u32>().is_ok_and(|changed| changed == id) {
+            return Ok(());
+        }
+    }
+    Err(Failure("lost the session bus".into(), 1))
+}
+
+/// Print `id`'s changes until it goes away. The compositor says when it
+/// changed (`WindowChanged`); with `--all` (changes that happen all the
+/// time) or an older compositor, it is asked every `--interval`.
 async fn watch(conn: &zbus::Connection, id: u32, args: &Args) -> Result<(), Failure> {
     let start = Instant::now();
+    let mut signals = if args.all { None } else { subscribe(conn, id).await? };
     let mut last = call(conn, "GetWindow", Some(id)).await?;
     if args.json {
         print(&format!("{}\n", serde_json::to_string(&last).unwrap_or_default()));
@@ -436,7 +470,10 @@ async fn watch(conn: &zbus::Connection, id: u32, args: &Args) -> Result<(), Fail
         print(&format!("Watching window {id} (Ctrl+C stops)…\n"));
     }
     loop {
-        tokio::time::sleep(args.interval).await;
+        match signals.as_mut() {
+            Some(signals) => changed(signals, id).await?,
+            None => tokio::time::sleep(args.interval).await,
+        }
         let now = match call(conn, "GetWindow", Some(id)).await {
             Ok(now) => now,
             Err(Failure(message, 1)) if message.starts_with("no window") => {
