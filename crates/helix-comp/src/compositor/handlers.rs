@@ -44,6 +44,7 @@ use smithay::wayland::shell::xdg::{
 use smithay::wayland::shm::{ShmHandler, ShmState};
 
 use super::grabs::{MoveGrab, ResizeGrab, ResizeTracking, TouchMoveGrab, TouchResizeGrab};
+use super::request_log::{self, Ignored, Outcome, Request};
 use super::wm::ConfigureWhenReady;
 use super::{ClientState, Helix};
 
@@ -67,6 +68,7 @@ impl CompositorHandler for Helix {
         on_commit_buffer_handler::<Self>(surface);
         self.helix_xwm_commit(surface);
         super::activation_report::count_commit(surface);
+        request_log::commit(surface);
         helix_comp::color_management::commit(surface);
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
@@ -349,9 +351,11 @@ impl XdgShellHandler for Helix {
     }
 
     fn move_request(&mut self, surface: ToplevelSurface, seat: WlSeat, serial: Serial) {
+        let logged = |outcome| request_log::note(surface.wl_surface(), Request::Move { serial: serial.into() }, outcome);
         let Some(seat) = Seat::<Self>::from_resource(&seat) else { return };
-        let Some(start) = check_grab(&seat, surface.wl_surface(), serial) else { return };
-        let Some(window) = self.window_for_surface(surface.wl_surface()) else { return };
+        let Some(start) = check_grab(&seat, surface.wl_surface(), serial) else { return logged(Outcome::Ignored(Ignored::NotAHeldPress)) };
+        let Some(window) = self.window_for_surface(surface.wl_surface()) else { return logged(Outcome::Ignored(Ignored::NoWindow)) };
+        logged(Outcome::Grabbed { touch: matches!(start, GrabStart::Touch(_)) });
         // Dragging a maximized window restores it under the pointer (or
         // finger) once it really moves.
         let unmaximize = self.is_any_taken_over(&window);
@@ -387,9 +391,11 @@ impl XdgShellHandler for Helix {
         serial: Serial,
         edges: xdg_toplevel::ResizeEdge,
     ) {
+        let logged = |outcome| request_log::note(surface.wl_surface(), Request::Resize { serial: serial.into(), edges }, outcome);
         let Some(seat) = Seat::<Self>::from_resource(&seat) else { return };
-        let Some(start) = check_grab(&seat, surface.wl_surface(), serial) else { return };
-        let Some(window) = self.window_for_surface(surface.wl_surface()) else { return };
+        let Some(start) = check_grab(&seat, surface.wl_surface(), serial) else { return logged(Outcome::Ignored(Ignored::NotAHeldPress)) };
+        let Some(window) = self.window_for_surface(surface.wl_surface()) else { return logged(Outcome::Ignored(Ignored::NoWindow)) };
+        logged(Outcome::Grabbed { touch: matches!(start, GrabStart::Touch(_)) });
         let location = self.space.element_location(&window).unwrap_or_default();
         let initial = smithay::utils::Rectangle::new(location, window.geometry().size);
         let edges = edges.into();
@@ -428,28 +434,36 @@ impl XdgShellHandler for Helix {
     }
 
     fn maximize_request(&mut self, surface: ToplevelSurface) {
-        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
-            self.maximize(&window);
-        }
+        let outcome = match self.window_for_surface(surface.wl_surface()) {
+            Some(window) => {
+                self.maximize(&window);
+                taken_over(self.is_taken_over(&window, super::wm::Takeover::Maximized))
+            }
+            None => Outcome::Ignored(Ignored::NoWindow),
+        };
+        request_log::note(surface.wl_surface(), Request::SetMaximized, outcome);
     }
 
     fn unmaximize_request(&mut self, surface: ToplevelSurface) {
-        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
-            self.restore_window(&window);
-        }
+        let outcome = self.restore_request(&surface);
+        request_log::note(surface.wl_surface(), Request::UnsetMaximized, outcome);
     }
 
     fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
-        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
-            let on = output.as_ref().and_then(Output::from_resource);
-            self.fullscreen(&window, on);
-        }
+        let outcome = match self.window_for_surface(surface.wl_surface()) {
+            Some(window) => {
+                let on = output.as_ref().and_then(Output::from_resource);
+                self.fullscreen(&window, on);
+                taken_over(self.is_taken_over(&window, super::wm::Takeover::Fullscreen))
+            }
+            None => Outcome::Ignored(Ignored::NoWindow),
+        };
+        request_log::note(surface.wl_surface(), Request::SetFullscreen { output: output.is_some() }, outcome);
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
-        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
-            self.restore_window(&window);
-        }
+        let outcome = self.restore_request(&surface);
+        request_log::note(surface.wl_surface(), Request::UnsetFullscreen, outcome);
     }
 
     /// The app asks for the window menu (e.g. a right click on its header
@@ -458,27 +472,60 @@ impl XdgShellHandler for Helix {
         &mut self,
         surface: ToplevelSurface,
         _seat: smithay::reexports::wayland_server::protocol::wl_seat::WlSeat,
-        _serial: smithay::utils::Serial,
+        serial: smithay::utils::Serial,
         location: smithay::utils::Point<i32, smithay::utils::Logical>,
     ) {
-        let Some(window) = self.window_for_surface(surface.wl_surface()) else { return };
-        let Some(at) = self.space.element_location(&window) else { return };
+        let logged = |outcome| request_log::note(surface.wl_surface(), Request::ShowWindowMenu { serial: serial.into(), x: location.x, y: location.y }, outcome);
+        let Some(window) = self.window_for_surface(surface.wl_surface()) else { return logged(Outcome::Ignored(Ignored::NoWindow)) };
+        let Some(at) = self.space.element_location(&window) else { return logged(Outcome::Ignored(Ignored::NotShown)) };
         self.send_window_menu(&window, at - window.geometry().loc + location, false);
+        let shown = self.window_list.ids.iter().any(|(w, _)| w == &window) && self.window_list.listeners.iter().any(|l| l.version() >= 4);
+        logged(if shown { Outcome::Granted } else { Outcome::Ignored(Ignored::NotInShell) });
     }
 
     fn minimize_request(&mut self, surface: ToplevelSurface) {
-        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
-            self.minimize(&window);
-        }
+        let outcome = match self.window_for_surface(surface.wl_surface()) {
+            Some(window) if self.minimized_at(&window).is_some() => Outcome::Ignored(Ignored::AlreadyMinimized),
+            Some(window) => {
+                self.minimize(&window);
+                if self.minimized_at(&window).is_some() { Outcome::Granted } else { Outcome::Ignored(Ignored::NotShown) }
+            }
+            None => Outcome::Ignored(Ignored::NoWindow),
+        };
+        request_log::note(surface.wl_surface(), Request::SetMinimized, outcome);
     }
 
     fn parent_changed(&mut self, surface: ToplevelSurface) {
+        let parent = surface.parent();
+        request_log::note(surface.wl_surface(), Request::SetParent(parent), Outcome::Applied);
         self.modal_dialog_changed(surface.wl_surface());
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         self.wm.focus_on_commit.retain(|w| w.toplevel().is_some_and(|t| t != &surface));
         self.window_gone(surface.wl_surface());
+    }
+}
+
+/// A maximize or fullscreen request's outcome: whether the window now is.
+fn taken_over(now: bool) -> Outcome {
+    if now {
+        Outcome::Granted
+    } else {
+        Outcome::Ignored(Ignored::NoMonitor)
+    }
+}
+
+impl Helix {
+    /// `unset_maximized` or `unset_fullscreen`: restore the window if it
+    /// is maximized, tiled or full screen.
+    fn restore_request(&mut self, surface: &ToplevelSurface) -> Outcome {
+        let Some(window) = self.window_for_surface(surface.wl_surface()) else { return Outcome::Ignored(Ignored::NoWindow) };
+        if !self.is_any_taken_over(&window) {
+            return Outcome::Ignored(Ignored::NotTakenOver);
+        }
+        self.restore_window(&window);
+        Outcome::Granted
     }
 }
 

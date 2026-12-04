@@ -37,7 +37,7 @@ Commands:
 Options:
   --json             Print the compositor's JSON (the stable format)
   --watch            With window, active or pick: keep printing what changes
-                     (Ctrl+C stops)
+                     and the window's new Wayland requests (Ctrl+C stops)
   --interval MS      How often --watch looks (default 250)
   --all              With --watch: also changes that happen all the time
                      (commit counts, how long ago things happened)
@@ -343,6 +343,32 @@ fn busy(key: &str) -> bool {
     key.ends_with("ms_ago") || key == "surface.commits" || key == "surface.frame_callbacks_pending"
 }
 
+/// A window's logged Wayland requests (`wayland.requests`), oldest first.
+fn requests(w: &Json) -> &[Json] {
+    w["wayland"]["requests"].as_array().map_or(&[], Vec::as_slice)
+}
+
+/// `w` without its request log, which is shown on lines of its own (and
+/// whose ages change all the time).
+fn without_requests(w: &Json) -> std::borrow::Cow<'_, Json> {
+    if w["wayland"].get("requests").is_none() {
+        return std::borrow::Cow::Borrowed(w);
+    }
+    let mut w = w.clone();
+    if let Some(wayland) = w["wayland"].as_object_mut() {
+        wayland.remove("requests");
+    }
+    std::borrow::Cow::Owned(w)
+}
+
+/// One logged request: `xdg_toplevel.resize(serial=12, edges=bottom_right)
+/// → granted (a pointer grab)`.
+fn request_line(r: &Json) -> String {
+    let args: Vec<String> = r["args"].as_object().into_iter().flatten().map(|(k, v)| format!("{k}={}", plain(v))).collect();
+    let why = r["why"].as_str().map(|w| format!(" ({w})")).unwrap_or_default();
+    format!("{}({}) → {}{why}", str_or(&r["request"], "?"), args.join(", "), str_or(&r["result"], "?"))
+}
+
 /// A window's properties, the most telling first.
 fn window_text(w: &Json) -> String {
     let mut out = String::new();
@@ -355,12 +381,26 @@ fn window_text(w: &Json) -> String {
             clip(str_or(&w["title"], ""), 100),
         ),
     );
-    let flat = flatten(w);
+    let flat = flatten(&without_requests(w));
     let width = flat.keys().map(|k| k.chars().count()).max().unwrap_or(0);
     for (key, value) in &flat {
         out.push_str(&format!("  {key:width$}  {value}\n"));
     }
+    let requests = requests(w);
+    if !requests.is_empty() {
+        out.push_str("  wayland.requests (oldest first):\n");
+        for r in requests {
+            let ago = r["ms_ago"].as_u64().map_or_else(|| "?".to_owned(), |ms| format!("{:.1}", ms as f64 / 1000.0));
+            out.push_str(&format!("    {ago:>7} s ago  {}\n", request_line(r)));
+        }
+    }
     out
+}
+
+/// The requests logged in `now` since `before`, oldest first.
+fn new_requests<'a>(before: &Json, now: &'a Json) -> impl Iterator<Item = &'a Json> {
+    let seen = requests(before).last().and_then(|r| r["seq"].as_u64());
+    requests(now).iter().filter(move |r| seen.is_none_or(|seen| r["seq"].as_u64().is_some_and(|seq| seq > seen)))
 }
 
 fn outputs_text(outputs: &Json) -> String {
@@ -410,8 +450,11 @@ async fn watch(conn: &zbus::Connection, id: u32, args: &Args) -> Result<(), Fail
                 print(&format!("{}\n", serde_json::to_string(&now).unwrap_or_default()));
             }
         } else {
-            let (before, after) = (flatten(&last), flatten(&now));
+            let (before, after) = (flatten(&without_requests(&last)), flatten(&without_requests(&now)));
             let at = start.elapsed().as_secs_f64();
+            for r in new_requests(&last, &now) {
+                print(&format!("{at:+.1}s request {}\n", request_line(r)));
+            }
             for (key, value) in &after {
                 if before.get(key) != Some(value) && (args.all || !busy(key)) {
                     print(&format!("{at:+.1}s {key}: {} → {value}\n", before.get(key).map_or("(none)", String::as_str)));
@@ -584,5 +627,23 @@ mod tests {
         assert_eq!(flat["parent"], "null");
         assert!(busy("activations.0.ms_ago") && busy("surface.commits") && !busy("geometry.width"));
         assert_eq!(clip("abcdef", 4), "abc…");
+    }
+
+    #[test]
+    fn requests_on_lines_of_their_own() {
+        let entry = |seq: u64, request: &str| serde_json::json!({ "seq": seq, "ms_ago": 1500, "request": request, "args": { "serial": 12, "edges": "bottom_right" }, "result": "granted", "why": "a pointer grab" });
+        let before = serde_json::json!({ "id": 3, "wayland": { "states": [], "requests": [entry(4, "xdg_toplevel.move")] } });
+        let now = serde_json::json!({ "id": 3, "wayland": { "states": [], "requests": [entry(4, "xdg_toplevel.move"), entry(5, "xdg_toplevel.resize")] } });
+        let text = window_text(&now);
+        assert!(!text.contains("wayland.requests.0"), "{text}");
+        assert!(text.contains("wayland.states"), "{text}");
+        assert!(text.contains("wayland.requests (oldest first):\n"), "{text}");
+        assert!(text.contains("1.5 s ago  xdg_toplevel.resize(edges=bottom_right, serial=12) → granted (a pointer grab)\n"), "{text}");
+        // --watch: only the new one; the log is not in the key diff.
+        let new: Vec<&Json> = new_requests(&before, &now).collect();
+        assert_eq!(new.len(), 1);
+        assert_eq!(new[0]["seq"], 5);
+        assert_eq!(new_requests(&serde_json::json!({}), &now).count(), 2);
+        assert!(!flatten(&without_requests(&now)).keys().any(|k| k.contains("requests")));
     }
 }

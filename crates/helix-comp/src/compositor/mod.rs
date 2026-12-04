@@ -51,6 +51,7 @@ mod supervise;
 pub mod window_list;
 mod activation;
 mod activation_report;
+mod request_log;
 pub mod headless;
 mod headless_input;
 pub mod udev;
