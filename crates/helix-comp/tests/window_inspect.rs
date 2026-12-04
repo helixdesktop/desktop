@@ -285,6 +285,87 @@ fn sandboxed_watch_helper() {
     }
 }
 
+/// Each Wayland window's latest requests and what Helix did with them
+/// (`wayland.requests`, helixdesktop/desktop#334), oldest first.
+#[test]
+fn a_wayland_windows_requests() {
+    use wayland_protocols::xdg::shell::client::xdg_toplevel::ResizeEdge;
+    let Some(session) = HeadlessSession::start(Options { comp: &comp(), shell: None, size: (1280, 800), settings: "", env: Vec::new() }) else { return };
+    let mut c = common::connect(&session);
+    let (main, ()) = c.toplevel((400, 300), |_, t| {
+        t.toplevel.set_title("Logged main".into());
+        t.toplevel.set_min_size(200, 150);
+    });
+    // A modal dialog of it, as GTK 3 makes one.
+    let (_dialog, _gtk) = c.toplevel((200, 100), |c, t| {
+        t.toplevel.set_title("Logged dialog".into());
+        let gtk = c.gtk_shell.get_gtk_surface(&t.surface, &c.qh, ());
+        gtk.set_modal();
+        t.toplevel.set_parent(Some(&main.toplevel));
+        gtk
+    });
+    main.toplevel.set_maximized();
+    c.roundtrip();
+    main.toplevel.unset_maximized();
+    c.roundtrip();
+    // Not full screen, and no press held: ignored.
+    main.toplevel.unset_fullscreen();
+    main.toplevel._move(&c.seat, 12345);
+    main.toplevel.resize(&c.seat, 12346, ResizeEdge::BottomRight);
+    main.toplevel.set_min_size(250, 180);
+    c.redraw(&main, (400, 300));
+    // An activation without a token, while its app has the focus.
+    let gtk_main = c.gtk_shell.get_gtk_surface(&main.surface, &c.qh, ());
+    gtk_main.present(0);
+    c.roundtrip();
+
+    let m = window_where(&session, "no main window", |w| w["title"] == "Logged main" && w["wayland"]["requests"].as_array().is_some_and(|r| r.len() >= 8));
+    let main_id = m["id"].clone();
+    let requests = m["wayland"]["requests"].as_array().unwrap();
+    let names: Vec<&str> = requests.iter().map(|r| r["request"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            "xdg_toplevel.set_min_size",
+            "xdg_toplevel.set_maximized",
+            "xdg_toplevel.unset_maximized",
+            "xdg_toplevel.unset_fullscreen",
+            "xdg_toplevel.move",
+            "xdg_toplevel.resize",
+            "xdg_toplevel.set_min_size",
+            "gtk_surface1.present",
+        ],
+        "{requests:#?}"
+    );
+    let results: Vec<&str> = requests.iter().map(|r| r["result"].as_str().unwrap()).collect();
+    assert_eq!(results, ["applied", "granted", "granted", "ignored", "ignored", "ignored", "applied", "granted"], "{requests:#?}");
+    assert_eq!(requests[0]["args"], serde_json::json!({ "width": 200, "height": 150 }));
+    assert_eq!(requests[3]["why"], "not maximized, tiled or full screen");
+    assert_eq!(requests[4]["args"], serde_json::json!({ "serial": 12345 }));
+    assert!(requests[4]["why"].as_str().unwrap().contains("serial"), "{requests:#?}");
+    assert_eq!(requests[5]["args"], serde_json::json!({ "serial": 12346, "edges": "bottom_right" }));
+    assert_eq!(requests[6]["args"], serde_json::json!({ "width": 250, "height": 180 }));
+    assert!(requests[7]["why"].as_str().unwrap().contains("own window"), "{requests:#?}");
+    let seqs: Vec<u64> = requests.iter().map(|r| r["seq"].as_u64().unwrap()).collect();
+    assert!(seqs.windows(2).all(|p| p[1] == p[0] + 1), "{seqs:?}");
+    assert!(requests.iter().all(|r| r["ms_ago"].is_u64()));
+
+    let d = window_where(&session, "no dialog", |w| w["title"] == "Logged dialog");
+    let requests = d["wayland"]["requests"].as_array().unwrap();
+    let names: Vec<&str> = requests.iter().map(|r| r["request"].as_str().unwrap()).collect();
+    assert_eq!(names, ["gtk_surface1.set_modal", "xdg_toplevel.set_parent"], "{requests:#?}");
+    assert_eq!(requests[1]["args"]["parent"], main_id);
+    assert_eq!(requests[1]["result"], "applied");
+
+    if let Some(out) = helixctl(&session, &["window", &main_id.to_string()]) {
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("wayland.requests (oldest first):\n"), "{text}");
+        assert!(text.contains("xdg_toplevel.set_maximized() → granted\n"), "{text}");
+        assert!(text.contains("xdg_toplevel.unset_fullscreen() → ignored (not maximized, tiled or full screen)\n"), "{text}");
+        assert!(!text.contains("wayland.requests.0"), "{text}");
+    }
+}
+
 #[test]
 fn x11_windows() {
     let Some(session) = xwm::session() else { return };
@@ -297,8 +378,13 @@ fn x11_windows() {
     x.set8(main, "WM_NAME", string, b"X main");
     x.set32(main, "_NET_WM_PID", cardinal, &[4242]);
     x.set8(main, "_NET_STARTUP_ID", x.atom("UTF8_STRING"), b"helixctl-test_TIME1234");
-    x.set32(main, "_MOTIF_WM_HINTS", x.atom("_MOTIF_WM_HINTS"), &[2, 0, 0, 0, 0]);
-    x.set_atoms(main, "WM_PROTOCOLS", &["WM_DELETE_WINDOW", "WM_TAKE_FOCUS"]);
+    // Decorations off, input mode and status set: both window managers
+    // show all five words, as written (#335).
+    x.set32(main, "_MOTIF_WM_HINTS", x.atom("_MOTIF_WM_HINTS"), &[2 | 4 | 8, 0, 0, 1, 1]);
+    x.set_atoms(main, "WM_PROTOCOLS", &["WM_DELETE_WINDOW", "WM_TAKE_FOCUS", "_NET_WM_PING"]);
+    // Set before mapping: kept (Smithay's window manager keeps the one
+    // neither knows as well; Helix's own keeps only states it acts on).
+    x.set_atoms(main, "_NET_WM_STATE", &["_NET_WM_STATE_SKIP_PAGER", "HELIX_TEST_STATE"]);
     // WM_NORMAL_HINTS: PMinSize | PMaxSize, 200×100 both.
     let mut hints = vec![0u32; 18];
     hints[0] = 16 | 32;
@@ -313,7 +399,8 @@ fn x11_windows() {
     let dialog = x.window();
     x.set8(dialog, "WM_CLASS", string, b"inspected\0Inspected\0");
     x.set8(dialog, "WM_NAME", string, b"X dialog");
-    x.set_atoms(dialog, "_NET_WM_WINDOW_TYPE", &["_NET_WM_WINDOW_TYPE_DIALOG"]);
+    // The whole list, in order, a type no window manager knows first.
+    x.set_atoms(dialog, "_NET_WM_WINDOW_TYPE", &["_KDE_NET_WM_WINDOW_TYPE_OVERRIDE", "_NET_WM_WINDOW_TYPE_DIALOG", "_NET_WM_WINDOW_TYPE_NORMAL"]);
     x.set32(dialog, "WM_TRANSIENT_FOR", AtomEnum::WINDOW, &[main]);
     x.conn.map_window(dialog).unwrap();
     x.flush();
@@ -334,18 +421,24 @@ fn x11_windows() {
     assert_eq!(m["x11"]["wm_class"], serde_json::json!(["inspected", "Inspected"]));
     assert_eq!(m["x11"]["net_wm_pid"], 4242);
     assert_eq!(m["x11"]["net_startup_id"], "helixctl-test_TIME1234");
-    assert_eq!(m["x11"]["motif_wm_hints"]["decorations"], 0, "{:#}", m["x11"]);
+    let motif = serde_json::json!({ "flags": 14, "functions": null, "decorations": 0, "input_mode": 1, "status": 1 });
+    assert_eq!(m["x11"]["motif_wm_hints"], motif, "{:#}", m["x11"]);
     assert_eq!(m["x11"]["wm_normal_hints"]["min_size"], serde_json::json!([200, 100]), "{:#}", m["x11"]);
     assert_eq!(m["x11"]["wm_normal_hints"]["max_size"], serde_json::json!([200, 100]));
-    assert!(m["x11"]["wm_protocols"].as_array().unwrap().contains(&Json::from("WM_TAKE_FOCUS")), "{:#}", m["x11"]);
-    if wm == "helix" {
-        assert!(m["x11"]["wm_protocols"].as_array().unwrap().contains(&Json::from("WM_DELETE_WINDOW")));
+    assert_eq!(m["x11"]["wm_protocols"], serde_json::json!(["WM_DELETE_WINDOW", "WM_TAKE_FOCUS", "_NET_WM_PING"]), "{:#}", m["x11"]);
+    let states = m["x11"]["net_wm_state"].as_array().unwrap();
+    assert!(states.contains(&Json::from("_NET_WM_STATE_SKIP_PAGER")), "{:#}", m["x11"]);
+    if wm == "smithay" {
+        // Atoms neither window manager knows are shown by number.
+        let unknown = format!("atom {}", x.atom("HELIX_TEST_STATE"));
+        assert!(states.contains(&Json::from(unknown.as_str())), "{:#}", m["x11"]);
     }
     assert_eq!(m["frame"]["drawn_by"], "client", "no decorations asked for: {:#}", m["frame"]);
     assert!(m["frame"]["why"].as_str().unwrap().contains("_MOTIF_WM_HINTS"));
     assert_eq!(m["actions"]["resize"]["allowed"], false, "{:#}", m["actions"]);
 
-    assert_eq!(d["x11"]["net_wm_window_type"], serde_json::json!(["_NET_WM_WINDOW_TYPE_DIALOG"]));
+    let override_type = format!("atom {}", x.atom("_KDE_NET_WM_WINDOW_TYPE_OVERRIDE"));
+    assert_eq!(d["x11"]["net_wm_window_type"], serde_json::json!([override_type, "_NET_WM_WINDOW_TYPE_DIALOG", "_NET_WM_WINDOW_TYPE_NORMAL"]), "{:#}", d["x11"]);
     assert_eq!(d["x11"]["wm_transient_for"], format!("{main:#x}"));
     assert_eq!(d["parent"], main_id);
     assert_eq!(d["frame"]["drawn_by"], "helix", "{:#}", d["frame"]);

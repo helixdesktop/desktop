@@ -99,9 +99,10 @@ With
 .B active
 or
 .BR pick :
-show the window, then a line for each property that changes, until the
-window goes away or Ctrl+C. The compositor says when the window changed (at
-most 20 times a second); a compositor too old to say is asked every
+show the window, then a line for each property that changes and for each
+new Wayland request it logs, until the window goes away or Ctrl+C. The
+compositor says when the window changed (at most 20 times a second); a
+compositor too old to say is asked every
 .BR \-\-interval .
 .TP
 .BI \-\-interval " MS"
@@ -178,7 +179,17 @@ and
 Wayland windows also have
 .BR wayland :
 the decoration mode, parent, minimum and maximum size, window geometry, the
-last configure sent and acknowledged, and the toplevel states.
+last configure sent and acknowledged, the toplevel states, and
+.BR requests :
+the window's latest (at most 16)
+.B xdg_toplevel
+and
+.B gtk_surface1
+requests, oldest first, each with its arguments (serials, sizes, edges, the
+parent's id), how long ago, and what Helix did
+.RB ( granted ", " applied ", " ignored " or " refused ,
+and why). Titles are not logged; minimum and maximum sizes are logged when a
+commit changes them.
 .PP
 X11 windows also have
 .BR x11 :
@@ -200,13 +211,13 @@ the X window id,
 .BR gtk_frame_extents ,
 and with Helix's own window manager
 .BR sync_request .
-They are the values the window manager keeps, as the app last wrote them;
-Smithay's window manager keeps fewer (its
-.B wm_protocols
-lists only
-.B WM_TAKE_FOCUS
-and
-.BR _NET_WM_SYNC_REQUEST ).
+They are the values the window manager keeps, as the app last wrote them,
+with either window manager. Atoms the window manager has no name for
+show as
+.RI \(dqatom\  N \(dq.
+Helix's own window manager keeps in
+.B net_wm_state
+only the states it acts on.
 .SH ACCESS
 Only the session's user may look, and only from outside an app sandbox
 (Flatpak, snap). Others get

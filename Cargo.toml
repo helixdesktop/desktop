@@ -99,4 +99,4 @@ accesskit_atspi_common = { path = "vendor/accesskit_atspi_common" }
 # (https://github.com/helixdesktop/smithay/commits/helix). Moving the pin:
 # rebase those commits onto a newer upstream commit, push, and change rev
 # here (helixdesktop/desktop#187).
-smithay = { git = "https://github.com/helixdesktop/smithay", rev = "54ab115f917395011b1fdae4c8fea79ffa953493" }
+smithay = { git = "https://github.com/helixdesktop/smithay", rev = "b4fc8eb218baf9b76b720c7e4cb8b13985b80677" }

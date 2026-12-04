@@ -24,6 +24,7 @@ use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::{backend::ClientId, Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, Weak};
 use smithay::wayland::xdg_activation::XdgActivationToken;
 
+use super::request_log::{self, Ignored, Outcome, Request};
 use super::Helix;
 
 /// The version offered (see the module documentation).
@@ -93,22 +94,35 @@ impl Dispatch<gtk_surface1::GtkSurface1, GtkSurfaceData> for Helix {
                 let modal = matches!(request, gtk_surface1::Request::SetModal);
                 data.modal.store(modal, Ordering::Relaxed);
                 state.set_modal(&surface, modal);
+                request_log::note(&surface, if modal { Request::GtkSetModal } else { Request::GtkUnsetModal }, Outcome::Applied);
             }
             // An activation without a token: the window wants attention
             // instead of taking focus, unless its app has the focused
             // window.
-            gtk_surface1::Request::Present { .. } => state.activate_with_token(None, &surface, "gtk_surface1.present"),
+            gtk_surface1::Request::Present { .. } => {
+                let activated = state.activate_with_token(None, &surface, "gtk_surface1.present");
+                request_log::note(&surface, Request::GtkPresent, activated.map_or(Outcome::Ignored(Ignored::NoWindow), Outcome::Activation));
+            }
             // The startup id is an activation token (GTK passes on the
             // XDG_ACTIVATION_TOKEN it was started with).
-            gtk_surface1::Request::RequestFocus { startup_id } => state.activate_with_token(startup_id.as_deref(), &surface, "gtk_surface1.request_focus"),
+            gtk_surface1::Request::RequestFocus { startup_id } => {
+                let activated = state.activate_with_token(startup_id.as_deref(), &surface, "gtk_surface1.request_focus");
+                request_log::note(&surface, Request::GtkRequestFocus { startup_id: startup_id.is_some() }, activated.map_or(Outcome::Ignored(Ignored::NoWindow), Outcome::Activation));
+            }
             gtk_surface1::Request::TitlebarGesture { gesture, .. } => {
                 let gesture = match gesture {
                     smithay::reexports::wayland_server::WEnum::Value(g) => g as u32,
                     smithay::reexports::wayland_server::WEnum::Unknown(g) => g,
                 };
-                if let Some(window) = state.window_for_surface(&surface) {
-                    state.titlebar_gesture(&window, gesture);
-                }
+                let outcome = match state.window_for_surface(&surface) {
+                    Some(_) if !(1..=3).contains(&gesture) => Outcome::Ignored(Ignored::UnknownGesture),
+                    Some(window) => {
+                        state.titlebar_gesture(&window, gesture);
+                        Outcome::Granted
+                    }
+                    None => Outcome::Ignored(Ignored::NoWindow),
+                };
+                request_log::note(&surface, Request::GtkTitlebarGesture { gesture }, outcome);
             }
             gtk_surface1::Request::SetA11yProperties { a11y_dbus_name, toplevel_object_path } => {
                 smithay::wayland::compositor::with_states(&surface, |states| {
