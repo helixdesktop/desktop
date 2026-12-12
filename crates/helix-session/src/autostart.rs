@@ -101,35 +101,69 @@ fn unescape(v: &str) -> String {
     out
 }
 
-/// Split `Exec` into arguments (quoting per the Desktop Entry spec) and
-/// drop field codes.
+/// Split `Exec` into arguments and drop field codes. Quoting is read as
+/// GLib's `g_shell_parse_argv` reads it (which GNOME uses for `Exec`),
+/// a superset of the Desktop Entry spec's: double quotes, where `\`
+/// escapes only `"`, `` ` ``, `$`, `\` and a newline; single quotes, taken
+/// literally; and outside quotes a `\` escaping the next character.
+/// Ubuntu's own entries rely on the single quotes (`sh -c '…'`,
+/// helixdesktop/desktop#347).
 pub fn exec_args(exec: &str) -> Vec<String> {
+    #[derive(PartialEq)]
+    enum Quote {
+        None,
+        Single,
+        Double,
+    }
     let mut args = Vec::new();
     let mut cur = String::new();
-    let mut quoted = false;
+    let mut quote = Quote::None;
     let mut started = false;
     let mut chars = exec.chars().peekable();
     while let Some(c) = chars.next() {
-        match c {
-            '"' => {
-                quoted = !quoted;
-                started = true;
-            }
-            '\\' if quoted => {
-                if let Some(n) = chars.next() {
-                    cur.push(n);
+        match quote {
+            Quote::Single => match c {
+                '\'' => quote = Quote::None,
+                _ => cur.push(c),
+            },
+            Quote::Double => match c {
+                '"' => quote = Quote::None,
+                '\\' => match chars.peek() {
+                    Some('"' | '`' | '$' | '\\') => cur.push(chars.next().unwrap_or_default()),
+                    Some('\n') => {
+                        chars.next();
+                    }
+                    _ => cur.push('\\'),
+                },
+                _ => cur.push(c),
+            },
+            Quote::None => match c {
+                '"' => {
+                    quote = Quote::Double;
+                    started = true;
                 }
-            }
-            ' ' | '\t' if !quoted => {
-                if started {
-                    args.push(std::mem::take(&mut cur));
-                    started = false;
+                '\'' => {
+                    quote = Quote::Single;
+                    started = true;
                 }
-            }
-            _ => {
-                cur.push(c);
-                started = true;
-            }
+                '\\' => {
+                    match chars.next() {
+                        Some('\n') | None => {}
+                        Some(n) => cur.push(n),
+                    }
+                    started = true;
+                }
+                ' ' | '\t' | '\n' => {
+                    if started {
+                        args.push(std::mem::take(&mut cur));
+                        started = false;
+                    }
+                }
+                _ => {
+                    cur.push(c);
+                    started = true;
+                }
+            },
         }
     }
     if started {
@@ -436,7 +470,16 @@ mod tests {
         assert_eq!(exec_args("orca"), ["orca"]);
         assert_eq!(exec_args("app --flag %U"), ["app", "--flag"]);
         assert_eq!(exec_args(r#""/opt/my app/run" "a \"b\"" 100%%"#), ["/opt/my app/run", "a \"b\"", "100%"]);
-        assert_eq!(exec_args("  sh  -c  'x' "), ["sh", "-c", "'x'"]);
+        // Single quotes and backslashes as GLib reads them (#347).
+        assert_eq!(exec_args("  sh  -c  'x' "), ["sh", "-c", "x"]);
+        assert_eq!(exec_args(r#"a 'it''s' "\q\$\`\"" b\ c '' "" x"#), ["a", "its", r#"\q$`""#, "b c", "", "", "x"]);
+        assert_eq!(exec_args(r#"sh -c 'echo "$HOME" \'"#), ["sh", "-c", r#"echo "$HOME" \"#]);
+        // Ubuntu's own entries.
+        assert_eq!(exec_args("sh -c '/usr/bin/nvidia-settings --load-config-only'"), ["sh", "-c", "/usr/bin/nvidia-settings --load-config-only"]);
+        assert_eq!(
+            exec_args(r#"sh -c 'if [ -e "$HOME/.config/upgrade-need-font-restore" ]; then gsettings set org.gnome.desktop.interface font-name "Noto Sans 9";rm -f "$HOME/.config/upgrade-need-font-restore"; fi'"#),
+            ["sh", "-c", r#"if [ -e "$HOME/.config/upgrade-need-font-restore" ]; then gsettings set org.gnome.desktop.interface font-name "Noto Sans 9";rm -f "$HOME/.config/upgrade-need-font-restore"; fi"#]
+        );
         // Key-file escapes come off before the Exec quoting is read.
         let e = parse("e.desktop", Path::new("/x"), "[Desktop Entry]\nType=Application\nExec=say \"a\\\\$b\"\\s\"c\\\\\\\\d\"\n").unwrap();
         assert_eq!(e.exec, ["say", "a$b", "c\\d"]);
