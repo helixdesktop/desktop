@@ -102,11 +102,17 @@ pub fn write_file(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     })
 }
 
-/// `$XDG_RUNTIME_DIR/.helix-Xwaylandauth.<pid>` (none without a runtime
-/// directory).
+/// `$XDG_RUNTIME_DIR/xauth_helix-Xwayland.<pid>` (none without a runtime
+/// directory). Snap's AppArmor rules let confined apps read only a few
+/// names there, `xauth_*` among them (helixdesktop/desktop#346).
 pub fn default_path() -> Option<PathBuf> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty())?;
-    Some(Path::new(&runtime).join(format!(".helix-Xwaylandauth.{}", std::process::id())))
+    Some(Path::new(&runtime).join(file_name(std::process::id())))
+}
+
+/// The file's name for compositor `pid`.
+fn file_name(pid: u32) -> String {
+    format!("xauth_helix-Xwayland.{pid}")
 }
 
 /// The running Xwayland's authorization: its file and cookie.
@@ -144,6 +150,13 @@ pub fn connect(display: u32) -> Result<(x11rb::rust_connection::RustConnection, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_snaps_may_read() {
+        // snapd's x11 interface allows `owner /run/user/[0-9]*/xauth_* r` (#346).
+        assert_eq!(file_name(42), "xauth_helix-Xwayland.42");
+        assert!(file_name(42).starts_with("xauth_"));
+    }
 
     #[test]
     fn xauthority_format() {
