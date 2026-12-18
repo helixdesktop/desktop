@@ -861,6 +861,12 @@ impl Xwm {
             ];
             self.conn.change_property32(PropMode::REPLACE, id, a._NET_WM_ALLOWED_ACTIONS, AtomEnum::ATOM, &allowed)?;
             self.conn.map_window(id)?;
+            win.state().mapping = true;
+            // It got the keyboard before it was mapped (placed and focused
+            // first, so it is shown where it stays).
+            if self.given.load(std::sync::atomic::Ordering::Relaxed) == id {
+                win.focus()?;
+            }
             if !self.client_list.contains(&id) {
                 self.client_list.push(id);
             }
@@ -879,6 +885,7 @@ impl Xwm {
             let mut state = win.state();
             let was = (state.managed, state.override_redirect);
             state.viewable = false;
+            state.mapping = false;
             state.managed = false;
             // Xwayland makes a new surface (and serial) when it is shown again.
             state.wl_surface = None;

@@ -52,6 +52,9 @@ pub(super) struct State {
     pub managed: bool,
     /// Shown on the X server (mapped).
     pub viewable: bool,
+    /// Helix mapped it: what it asks for from here on finds it mapped,
+    /// though the server hasn't said so yet (`viewable`).
+    pub mapping: bool,
     pub destroyed: bool,
     pub wl_surface: Option<WlSurface>,
     pub class: String,
@@ -626,16 +629,21 @@ impl XWin {
 
     /// Gives it the X input focus, as its input model asks (ICCCM 4.1.7):
     /// set directly when it takes input, and `WM_TAKE_FOCUS` when it
-    /// asks for that.
+    /// asks for that. Before it is mapped, only noted as given: the X
+    /// server refuses the focus then, and it is given once it is mapped
+    /// ([`super::Xwm::set_mapped`]; #349).
     pub(super) fn focus(&self) -> Result<(), ConnectionError> {
-        let (input, take_focus) = {
+        let (input, take_focus, mapped) = {
             let state = self.state();
-            (state.hints.input, state.take_focus)
+            (state.hints.input, state.take_focus, state.viewable || state.mapping)
         };
         let Some(conn) = self.conn() else { return Err(ConnectionError::UnknownError) };
         // Globally active windows (no input flag, WM_TAKE_FOCUS) set the
         // focus themselves; their FocusIn counts as given too.
         self.0.given.store(self.0.id, Ordering::Relaxed);
+        if !mapped {
+            return Ok(());
+        }
         if input {
             let cookie = conn.set_input_focus(InputFocus::POINTER_ROOT, self.0.id, x11rb::CURRENT_TIME)?;
             self.0.focus_seq.store(cookie.sequence_number() as u32, Ordering::Relaxed);
