@@ -19,6 +19,19 @@ async fn next(rx: &mut tokio::sync::mpsc::UnboundedReceiver<UiEvent>) -> Option<
     tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.ok().flatten()
 }
 
+/// Whether `f` holds within 5 seconds: the record is written by its own
+/// thread, after the change (helixdesktop/desktop#353).
+fn soon(f: impl Fn() -> bool) -> bool {
+    let end = std::time::Instant::now() + Duration::from_secs(5);
+    while !f() {
+        if std::time::Instant::now() > end {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
 #[test]
 fn recent_row_follows_its_settings() {
     let tmp = std::env::temp_dir().join(format!("helix-recent-row-{}", std::process::id()));
@@ -49,7 +62,7 @@ fn recent_row_follows_its_settings() {
     }
     assert_eq!(app_usage::recent(), ["c.desktop", "a.desktop", "b.desktop"]);
     let file = tmp.join("data/helix/recent-apps");
-    assert!(file.exists());
+    assert!(soon(|| file.exists()), "the record is written");
 
     // Followed live: the shell hears of each change.
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -72,7 +85,7 @@ fn recent_row_follows_its_settings() {
             assert_eq!(next(&mut rx).await, Some(UiEvent::RecentApps(false)), "told when usage is not remembered");
             app_usage::record("d.desktop");
             assert!(app_usage::recent().is_empty());
-            assert!(!file.exists(), "the record is deleted");
+            assert!(soon(|| !file.exists()), "the record is deleted");
             assert!(privacy.set("remember-app-usage", true));
             assert_eq!(next(&mut rx).await, Some(UiEvent::RecentApps(true)));
             assert!(app_usage::recent().is_empty(), "nothing was kept meanwhile");
