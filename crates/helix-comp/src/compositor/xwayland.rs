@@ -525,6 +525,9 @@ impl Helix {
         // is (#226). Dialogs and transients go over their parent, and a
         // position the program chose (`PPosition`) is Helix's to choose.
         let user_placed = !taken_over && x11.user_position() && x11.transient_for().is_none() && x11.window_type() != Some(smithay::xwayland::xwm::WmWindowType::Dialog);
+        // Bigger than the work area it opens on (Chrome's first window,
+        // as tall as the screen): made to fit, title bar included (#357).
+        let size = if taken_over || user_placed { size } else { self.fit_new_x11(&x11, size, super::frames::frame_top(&window)) };
         let location: Point<i32, Logical> = if user_placed {
             self.constrained_x11_position(&window, x11.last_configure().loc, size)
         } else {
@@ -582,6 +585,22 @@ impl Helix {
         if x11.initial_desktop().is_some() {
             self.tidy_workspaces();
         }
+    }
+
+    /// `size` (an X11 window's, its shadow included) made to fit the work
+    /// area new windows open on (the pointer's monitor's) below a title
+    /// bar `top` high, as mutter: never smaller than the window's own
+    /// minimum (`WM_NORMAL_HINTS`), nor bigger than it asked for.
+    fn fit_new_x11(&self, x11: &X11Window, size: Size<i32, Logical>, top: i32) -> Size<i32, Logical> {
+        let Some(area) = self.pointer_output().and_then(|o| self.usable_area_of(&o)) else { return size };
+        let [l, r, t, b] = x11.shadow();
+        let min = x11.min_size().unwrap_or_else(|| Size::from((1, 1)));
+        let fit = |asked: i32, room: i32, min: i32| if asked > room { room.max(min) } else { asked };
+        let fitted = Size::from((fit(size.w, area.size.w + l + r, min.w), fit(size.h, area.size.h - top + t + b, min.h)));
+        if fitted != size {
+            tracing::info!(?size, ?fitted, "new X11 window bigger than the work area: made to fit");
+        }
+        fitted
     }
 
     /// Where a new app window starts: minimized if it asked to start
