@@ -89,6 +89,7 @@ Apps are the ones the upstream reports name.
 | X99 | S35, W62 | `_NET_ACTIVE_WINDOW` requests from apps and pagers | | `x11_windows::activation_requests` |
 | X138 | review (#282) | An app's `_NET_ACTIVE_WINDOW` request (source 1, out of the blue) for a window whose `_NET_STARTUP_ID`, or its client leader's (GTK 3 puts it there when a running app presents a window for a new launch), is an activation token Helix grants (the shell's, handed over as `DESKTOP_STARTUP_ID` or `desktop-startup-id`): the window gets focus, as the token would on Wayland; the token is used up; no or another startup id (an X11 launcher's) only wants attention | single-instance apps launched from the dock (GTK 3, Qt) | `x11_startup_id::the_shells_token_activates_the_window_once`, `x11_startup_id::the_shells_token_on_the_client_leader_activates_the_window`, `x11_startup_id::other_startup_ids_only_want_attention` |
 | X100 | S28 | Keys reach an app whose focused window takes no input | JetBrains | `x11_windows::typing_reaches_an_app_whose_focused_window_takes_no_input` |
+| X144 | review (#356) | A window of another app that takes no input (No Input) made active takes the X focus: keys go nowhere, not to the app that had it, and it stays the active window | xeyes, xclock | `x11_focus::a_no_input_window_takes_the_focus_from_another_app` (fixed in #356 for Helix's window manager; Smithay's: known failure) |
 | X101 | S30 | `_NET_ACTIVE_WINDOW` follows focus | Awakened PoE Trade | `x11_windows::the_active_window_follows_focus` |
 
 ## Configure and geometry
