@@ -2498,6 +2498,52 @@ impl Ui {
         }
     }
 
+    /// A key held down repeats where a press of it would go, as long as
+    /// repeating makes sense there: in text fields (the launcher's and
+    /// overview's search, the lock screen, password prompts, the file
+    /// chooser, the agent's questions) and with arrows in lists. Keys that
+    /// confirm, cancel or move between parts act once, and so does Space
+    /// where it presses a button; menus and the switcher take single
+    /// presses.
+    fn held_key(&mut self, event: &KeyEvent) {
+        let _busy = crate::watchdog::scope("wl_keyboard.repeat_key");
+        if matches!(event.keysym, Keysym::Escape | Keysym::Return | Keysym::KP_Enter | Keysym::Tab | Keysym::ISO_Left_Tab) {
+            return;
+        }
+        let arrows = matches!(event.keysym, Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down | Keysym::Page_Up | Keysym::Page_Down);
+        let typing_dialog = self.dialog.as_ref().is_some_and(|d| matches!(d.state.kind, DialogKind::Files(_) | DialogKind::Prompt(_) | DialogKind::AgentQuestion(_)));
+        let single = self.window_menu.is_some() || self.picker.is_some() || self.switcher.is_some() || self.banner.as_ref().is_some_and(|b| b.focused);
+        if self.lock.session.is_some() {
+            self.lock_key(event);
+        } else if single || (self.dialog.is_some() && (!typing_dialog || event.keysym == Keysym::space)) {
+            // Once only.
+        } else if self.dialog.is_some() {
+            self.dialog_key(event);
+        } else if self.overview.is_some() {
+            // Typing moves to the launcher's search at the first press.
+            if arrows {
+                self.overview_key(event);
+            }
+        } else if self.power_menu.is_some() {
+            // Held arrows keep moving a slider.
+            if arrows {
+                self.quick_key(event);
+            }
+        } else if self.notify.view.is_some() && self.panel_focus.is_none() {
+            if arrows {
+                self.notification_list_key(event);
+            }
+        } else if self.panel_focus.is_some() || self.dock_keyboard_view().is_some() || self.break_screen.is_some() || self.panel_editor.is_some() || self.extensions_dialog.is_some() {
+            // The panel, dock and their editors: once only.
+        } else if self.launcher.is_none() && self.desktop_icons_have_keyboard() {
+            if arrows {
+                self.desktop_icons_key(event);
+            }
+        } else {
+            self.launcher_key(event);
+        }
+    }
+
     fn launcher_key(&mut self, event: &KeyEvent) {
         // The grid takes the arrow keys while the search is empty (as in
         // GNOME's app grid); with something typed they are the field's.
@@ -4723,7 +4769,13 @@ impl SeatHandler for Ui {
             self.primary_device = self.primary_selections.as_ref().map(|m| m.get_selection_device(qh, &seat));
         }
         if capability == Capability::Keyboard && self.keyboard.is_none() {
-            match self.seat_state.get_keyboard(qh, &seat, None) {
+            // Held keys repeat in the shell's own fields and lists (#361):
+            // the compositor sends one press, the client repeats it.
+            let made = match self.loop_handle.clone() {
+                Some(handle) => self.seat_state.get_keyboard_with_repeat(qh, &seat, None, handle, Box::new(|ui: &mut Ui, _, event| ui.held_key(&event))),
+                None => self.seat_state.get_keyboard(qh, &seat, None),
+            };
+            match made {
                 Ok(k) => self.keyboard = Some(k),
                 Err(err) => tracing::warn!(%err, "no keyboard"),
             }
@@ -4831,21 +4883,8 @@ impl KeyboardHandler for Ui {
         }
     }
     fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, event: KeyEvent) {
-        let _busy = crate::watchdog::scope("wl_keyboard.repeat_key");
-        if self.lock.session.is_some() {
-            self.lock_key(&event);
-        } else if self.notify.view.is_some() {
-            if matches!(event.keysym, Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down | Keysym::Page_Up | Keysym::Page_Down) {
-                self.notification_list_key(&event);
-            }
-        } else if self.power_menu.is_some() {
-            // Held arrows keep moving a slider.
-            if matches!(event.keysym, Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down | Keysym::Page_Up | Keysym::Page_Down) {
-                self.quick_key(&event);
-            }
-        } else {
-            self.launcher_key(&event);
-        }
+        // A compositor's own repeat (wl_keyboard 10), the same as ours.
+        self.held_key(&event);
     }
     fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, _: KeyEvent) {}
     fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_keyboard::WlKeyboard, _: u32, modifiers: Modifiers, _: RawModifiers, _: u32) {
