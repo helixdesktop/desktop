@@ -459,3 +459,35 @@ fn odd_sizes_survive_an_xwayland_scale_of_two() {
     x.flush();
     until("the window didn't get the odd size it asked for", || x.size(window) == (301, 201));
 }
+
+/// X145: a new window bigger than the work area, its title bar counted
+/// (Chrome's first window on X11, as tall as the screen), is made to fit
+/// and shown inside it, as mutter does (#357); never smaller than its own
+/// minimum size.
+#[test]
+fn a_new_window_bigger_than_the_work_area_is_made_to_fit() {
+    use common::xwm::SCREEN;
+    const TITLE_H: i16 = 34;
+    let Some(session) = xwm::session() else { return };
+    let x = X::new(&session);
+    let (w, h) = (SCREEN.0 as i16, SCREEN.1 as i16);
+    let tall = x.create((0, 0), (300, 700));
+    x.map_managed(tall);
+    let fits = |window: Window| {
+        let ((px, py), (pw, ph)) = (x.position(window), x.size(window));
+        px >= 0 && py >= TITLE_H && px + pw as i16 <= w && py + ph as i16 <= h
+    };
+    until("the window as tall as the screen was not made to fit below its title bar", || x.size(tall) == (300, (h - TITLE_H) as u16) && fits(tall));
+    let wide = x.create((0, 0), (1000, 200));
+    x.map_managed(wide);
+    until("the window wider than the screen was not made to fit", || x.size(wide) == (w as u16, 200) && fits(wide));
+    // Its minimum size is more than there is room for: kept.
+    let big = x.create((0, 0), (300, 650));
+    let mut hints = WmSizeHints::new();
+    hints.min_size = Some((300, 650));
+    hints.set_normal_hints(&x.conn, big).unwrap();
+    x.map_managed(big);
+    x.sync();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(x.size(big), (300, 650), "made smaller than its minimum size");
+}
