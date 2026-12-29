@@ -714,6 +714,12 @@ impl Xwm {
             return Ok(());
         }
         if e.event == self.root {
+            // Focus on nothing for a window that takes no input (#356):
+            // that window is the active one.
+            let given = self.given.load(std::sync::atomic::Ordering::Relaxed);
+            if e.detail == NotifyDetail::NONE && self.windows.get(&given).is_some_and(|w| w.takes_no_input()) {
+                return Ok(());
+            }
             if matches!(e.detail, NotifyDetail::NONE | NotifyDetail::POINTER_ROOT) {
                 self.set_active(x11rb::NONE)?;
             }

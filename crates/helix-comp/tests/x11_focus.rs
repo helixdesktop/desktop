@@ -414,3 +414,28 @@ fn an_app_moving_focus_among_its_windows_moves_helix_focus() {
     x.flush();
     until("Helix's focus didn't follow the app to its other window", || x.has_state(a, "_NET_WM_STATE_FOCUSED") && !x.has_state(b, "_NET_WM_STATE_FOCUSED"));
 }
+
+/// X21 No Input (`WM_HINTS` input false, no `WM_TAKE_FOCUS`: xeyes,
+/// xclock): made active, it takes the X focus from another app's window,
+/// so keys go nowhere rather than to a window that no longer looks
+/// focused, as in mutter (#356). It stays the active window. (Keys still
+/// reach an app whose own no-input popup is active: X100,
+/// `x11_windows::typing_reaches_an_app_whose_focused_window_takes_no_input`.)
+#[test]
+fn a_no_input_window_takes_the_focus_from_another_app() {
+    if common::known_failure(&[common::Xwm::Smithay], "leaves the X focus with the other app (#356)") {
+        return;
+    }
+    let Some(session) = xwm::session() else { return };
+    let (typing_app, eyes_app) = (X::new(&session), X::new(&session));
+    let typing = window_with(&typing_app, Some(true), &[]);
+    until("the window taking input never got the X focus", || typing_app.input_focus() == typing);
+    let eyes = window_with(&eyes_app, Some(false), &[]);
+    until("the no-input window never became active", || typing_app.active() == Some(eyes));
+    until("the other app's window kept the X focus", || typing_app.input_focus() == x11rb::NONE);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(typing_app.active(), Some(eyes), "the no-input window stopped being the active one");
+    // Back to the app that takes input: it has the X focus again.
+    typing_app.activate(typing, 2, x11rb::NONE);
+    until("the window taking input didn't get the X focus back", || typing_app.input_focus() == typing);
+}

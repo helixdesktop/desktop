@@ -65,6 +65,9 @@ pub(super) struct State {
     pub transient_for: Option<XId>,
     pub delete_window: bool,
     pub take_focus: bool,
+    /// The window that had the X focus Helix gave before this one got it
+    /// (`x11rb::NONE`: none of an app's): see [`XWin::focus`].
+    pub focus_from: u32,
     pub window_type: Vec<u32>,
     /// The client draws its own decorations (`_MOTIF_WM_HINTS` asks for
     /// none from the window manager).
@@ -235,6 +238,13 @@ impl XWin {
 
     pub fn hints(&self) -> Hints {
         self.state().hints
+    }
+
+    /// It takes no input at all (ICCCM No Input: `WM_HINTS` with input
+    /// false, no `WM_TAKE_FOCUS`).
+    pub fn takes_no_input(&self) -> bool {
+        let state = self.state();
+        state.hints_set && !state.hints.input && !state.take_focus
     }
 
     pub fn transient_for(&self) -> Option<XId> {
@@ -632,6 +642,12 @@ impl XWin {
     /// asks for that. Before it is mapped, only noted as given: the X
     /// server refuses the focus then, and it is given once it is mapped
     /// ([`super::Xwm::set_mapped`]; #349).
+    ///
+    /// One that takes no input at all (No Input: xeyes, xclock) leaves
+    /// the X focus with its own app's window that has it (JetBrains'
+    /// popups, X100), but takes it from another app's: keys then go
+    /// nowhere, as in mutter, not to a window that no longer looks
+    /// focused (#356).
     pub(super) fn focus(&self) -> Result<(), ConnectionError> {
         let (input, take_focus, mapped) = {
             let state = self.state();
@@ -640,9 +656,22 @@ impl XWin {
         let Some(conn) = self.conn() else { return Err(ConnectionError::UnknownError) };
         // Globally active windows (no input flag, WM_TAKE_FOCUS) set the
         // focus themselves; their FocusIn counts as given too.
-        self.0.given.store(self.0.id, Ordering::Relaxed);
+        let before = self.0.given.swap(self.0.id, Ordering::Relaxed);
+        if before != self.0.id {
+            // Who had it, for when it is given once mapped.
+            self.state().focus_from = before;
+        }
         if !mapped {
             return Ok(());
+        }
+        if self.takes_no_input() {
+            let from = self.state().focus_from;
+            let own = !conn.setup().resource_id_mask;
+            if from == x11rb::NONE || from & own != self.0.id & own {
+                let cookie = conn.set_input_focus(InputFocus::NONE, x11rb::NONE, x11rb::CURRENT_TIME)?;
+                self.0.focus_seq.store(cookie.sequence_number() as u32, Ordering::Relaxed);
+            }
+            return conn.flush();
         }
         if input {
             let cookie = conn.set_input_focus(InputFocus::POINTER_ROOT, self.0.id, x11rb::CURRENT_TIME)?;
