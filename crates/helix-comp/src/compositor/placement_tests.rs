@@ -648,3 +648,104 @@ fn fullscreen_hides_the_top_layer() {
     assert!(!state.in_fullscreen(&output));
     assert_eq!(shown(&state).0, PANEL, "the panel is back");
 }
+
+/// Leaving full screen takes a window back to what it was when it went
+/// full screen (#355, as mutter and KWin): maximized again; one that was
+/// neither maximized nor tiled comes back to its own size.
+#[test]
+fn leaving_full_screen_goes_back_to_maximized() {
+    let (mut event_loop, mut state) = start();
+    state.wm_settings.center_new_windows = false;
+    state.wm_settings.auto_maximize = false;
+    // The client takes each step once the test has looked at the last.
+    let (go, wait) = mpsc::channel::<()>();
+    let rx = connect(&mut state, move |stream, tx| {
+        let mut app = App::new(stream);
+        app.surface.commit();
+        app.roundtrip();
+        app.draw((640, 480));
+        tx.send(Step::Configured(app.state.clone())).unwrap();
+        let steps: [fn(&App); 5] = [
+            |a| a.toplevel.set_maximized(),
+            |a| a.toplevel.set_fullscreen(None),
+            |a| a.toplevel.unset_fullscreen(),
+            |a| a.toplevel.unset_maximized(),
+            |a| a.toplevel.set_fullscreen(None),
+        ];
+        for step in steps.into_iter().chain([(|a: &App| a.toplevel.unset_fullscreen()) as fn(&App)]) {
+            if wait.recv().is_err() {
+                return;
+            }
+            step(&app);
+            app.roundtrip();
+            app.draw((640, 480));
+            tx.send(Step::Drawn(app.state.clone())).unwrap();
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    });
+    let Step::Configured(_) = serve(&mut event_loop, &mut state, &rx) else { panic!() };
+    let (floating, _, _) = window(&state);
+    macro_rules! next {
+        () => {{
+            go.send(()).unwrap();
+            let Step::Drawn(drawn) = serve(&mut event_loop, &mut state, &rx) else { panic!() };
+            (drawn, window(&state).0)
+        }};
+    }
+    let (drawn, area) = next!();
+    assert!(drawn.maximized && !drawn.fullscreen);
+    assert_eq!(area, work_area());
+    let (drawn, area) = next!();
+    assert!(drawn.fullscreen, "full screen");
+    assert_eq!(area.size, Size::from(SIZE));
+    let (drawn, area) = next!();
+    assert!(drawn.maximized && !drawn.fullscreen, "maximized again after full screen: {drawn:?}");
+    assert_eq!(area, work_area());
+    let (drawn, area) = next!();
+    assert!(!drawn.maximized && !drawn.fullscreen);
+    assert_eq!(area, floating, "unmaximized: back where it was before it was maximized");
+    let (drawn, _) = next!();
+    assert!(drawn.fullscreen);
+    let (drawn, area) = next!();
+    assert!(!drawn.maximized && !drawn.fullscreen, "not maximized after full screen from floating: {drawn:?}");
+    assert_eq!(area, floating);
+}
+
+/// The same for a window tiled to a side, full screen through Helix's own
+/// toggle (a shortcut or the window menu); restoring it while full screen
+/// (as a drag does) restores it all the way.
+#[test]
+fn leaving_full_screen_goes_back_to_tiled() {
+    use super::wm::Takeover;
+    use helix_protocols::server::helix_window_list_v1::Action;
+    let (mut event_loop, mut state) = start();
+    state.wm_settings.center_new_windows = false;
+    state.wm_settings.auto_maximize = false;
+    let rx = connect(&mut state, |stream, tx| {
+        let mut app = App::new(stream);
+        app.surface.commit();
+        app.roundtrip();
+        app.draw((640, 480));
+        tx.send(Step::Configured(app.state.clone())).unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+    });
+    let Step::Configured(_) = serve(&mut event_loop, &mut state, &rx) else { panic!() };
+    let window = state.space.elements().next().unwrap().clone();
+    let floating = state.space.element_geometry(&window).unwrap();
+    state.toggle_tiled(&window, Takeover::TiledLeft);
+    let tiled = state.space.element_geometry(&window).unwrap();
+    assert!(state.is_taken_over(&window, Takeover::TiledLeft));
+    state.focus_window(&window);
+    state.window_action(0, Action::ToggleFullscreen);
+    assert!(state.is_taken_over(&window, Takeover::Fullscreen));
+    state.window_action(0, Action::ToggleFullscreen);
+    assert!(state.is_taken_over(&window, Takeover::TiledLeft), "tiled again after full screen");
+    assert_eq!(state.space.element_geometry(&window).unwrap(), tiled);
+    state.fullscreen(&window, None);
+    state.restore_window(&window);
+    assert!(!state.is_any_taken_over(&window));
+    assert_eq!(state.space.element_geometry(&window).unwrap().loc, floating.loc);
+    state.fullscreen(&window, None);
+    state.leave_fullscreen(&window);
+    assert!(!state.is_any_taken_over(&window), "restored before: not tiled again");
+}

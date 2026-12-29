@@ -114,7 +114,7 @@ impl Helix {
             Action::MaximizeVertically => self.toggle_maximize_direction(&window, false),
             Action::ToggleFullscreen => {
                 if self.is_taken_over(&window, Takeover::Fullscreen) {
-                    self.restore_window(&window);
+                    self.leave_fullscreen(&window);
                 } else {
                     self.fullscreen(&window, None);
                 }

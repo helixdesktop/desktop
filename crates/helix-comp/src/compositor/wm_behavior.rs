@@ -35,6 +35,9 @@ pub struct WmState {
     /// undecorated (borderless full screen; #226): they leave it when they
     /// stop covering it.
     pub legacy_fullscreen: Vec<Window>,
+    /// Windows full screen that were maximized or tiled before, and that:
+    /// leaving full screen takes them back to it (#355).
+    pub under_fullscreen: Vec<(Window, super::wm::Takeover)>,
     /// New Wayland windows to focus at their initial commit (they get no
     /// keyboard focus or configure before it).
     pub focus_on_commit: Vec<Window>,
