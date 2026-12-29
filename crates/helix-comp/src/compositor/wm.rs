@@ -399,7 +399,18 @@ impl Helix {
             return;
         }
         match self.restore.iter_mut().find(|(w, _, _)| w == window) {
-            Some(entry) => entry.2 = kind,
+            Some(entry) => {
+                // Maximized or tiled going full screen comes back to it
+                // (#355); full screen again (a new area) keeps what it was.
+                if kind != Takeover::Fullscreen {
+                    self.wm.under_fullscreen.retain(|(w, _)| w != window);
+                } else if entry.2 != Takeover::Fullscreen {
+                    let before = entry.2;
+                    self.wm.under_fullscreen.retain(|(w, _)| w != window);
+                    self.wm.under_fullscreen.push((window.clone(), before));
+                }
+                entry.2 = kind;
+            }
             None => {
                 let location = self.location_of(window).unwrap_or_default();
                 // An X11 window's size as last asked for, not as last drawn.
@@ -448,6 +459,32 @@ impl Helix {
         self.restore_window_at(window, None);
     }
 
+    /// `window` leaves full screen: back to maximized or tiled if it was
+    /// when it went full screen (#355, as mutter and KWin), else restored.
+    pub fn leave_fullscreen(&mut self, window: &Window) {
+        let before = self.wm.under_fullscreen.iter().find(|(w, _)| w == window).map(|(_, k)| *k);
+        if !self.is_taken_over(window, Takeover::Fullscreen) {
+            return self.restore_window(window);
+        }
+        // Out of full screen first: an X11 window has its title bar again,
+        // which the area below leaves room for.
+        if let (Some(_), Some(x11)) = (before, window.x11_surface()) {
+            let _ = x11.set_fullscreen(false);
+        }
+        let area = match before {
+            Some(Takeover::Maximized) => self.maximized_area(window),
+            Some(side @ (Takeover::TiledLeft | Takeover::TiledRight)) => self.usable_area(window).map(|area| below_frame(window, half(area, side))),
+            _ => None,
+        };
+        match (before, area) {
+            (Some(kind), Some(area)) => {
+                self.wm.legacy_fullscreen.retain(|w| w != window);
+                self.take_over(window, kind, area);
+            }
+            _ => self.restore_window(window),
+        }
+    }
+
     /// Whether `window`'s geometry is taken over (maximized, tiled or
     /// full screen): dragging it restores it.
     pub fn is_any_taken_over(&self, window: &Window) -> bool {
@@ -463,6 +500,7 @@ impl Helix {
         };
         let (_, mut geometry, _) = self.restore.remove(pos);
         self.wm.legacy_fullscreen.retain(|w| w != window);
+        self.wm.under_fullscreen.retain(|(w, _)| w != window);
         if let (Some(pointer), Some(location)) = (grabbed, self.space.element_location(window)) {
             let before = Rectangle::new(location, window.geometry().size);
             geometry.loc = anchored(before, geometry.size, pointer);
@@ -773,6 +811,7 @@ impl Helix {
         self.above.retain(|w| w != window);
         self.minimized.retain(|(w, _)| w != window);
         self.wm.legacy_fullscreen.retain(|w| w != window);
+        self.wm.under_fullscreen.retain(|(w, _)| w != window);
         if let Some(hidden) = self.shown_desktop.as_mut() {
             hidden.retain(|w| w != window);
         }

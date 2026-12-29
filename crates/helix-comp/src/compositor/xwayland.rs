@@ -1142,7 +1142,7 @@ impl Helix {
                 if on {
                     self.fullscreen(&window, None);
                 } else {
-                    self.restore_window(&window);
+                    self.leave_fullscreen(&window);
                 }
             }
             A::FullscreenMonitors(w) => {
@@ -1395,7 +1395,7 @@ impl XwmHandler for Helix {
 
     fn unfullscreen_request(&mut self, _xwm: XwmId, surface: X11Surface) {
         if let Some(window) = self.smithay_window(&surface) {
-            self.restore_window(&window);
+            self.leave_fullscreen(&window);
         }
     }
 

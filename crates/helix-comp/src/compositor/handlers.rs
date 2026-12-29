@@ -462,7 +462,14 @@ impl XdgShellHandler for Helix {
     }
 
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
-        let outcome = self.restore_request(&surface);
+        let outcome = match self.window_for_surface(surface.wl_surface()) {
+            // Back to maximized or tiled if it was (#355).
+            Some(window) if self.is_taken_over(&window, super::wm::Takeover::Fullscreen) => {
+                self.leave_fullscreen(&window);
+                Outcome::Granted
+            }
+            _ => self.restore_request(&surface),
+        };
         request_log::note(surface.wl_surface(), Request::UnsetFullscreen, outcome);
     }
 
