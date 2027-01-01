@@ -19,7 +19,7 @@ const TITLE_H: u32 = 34;
 
 fn helix() -> bool {
     if common::xwm_running() != common::Xwm::Helix {
-        eprintln!("Helix's own window manager only (HELIX_XWM=helix); skipped");
+        eprintln!("Helix's own window manager only (not HELIX_XWM=smithay); skipped");
         return false;
     }
     true

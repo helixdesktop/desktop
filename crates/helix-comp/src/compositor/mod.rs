@@ -223,7 +223,8 @@ pub struct Helix {
     pub headless_gpu: Option<Box<headless::HeadlessGpu>>,
     /// The X11 window manager for Xwayland, once it is running.
     pub xwm: Option<X11Wm>,
-    /// Helix's own X11 window manager, when chosen (`HELIX_XWM=helix`, #191).
+    /// Helix's own X11 window manager, unless Smithay's is chosen
+    /// (`HELIX_XWM=smithay`, #191).
     pub hxwm: Option<xwm::Xwm>,
     pub hxwm_source: Option<smithay::reexports::calloop::RegistrationToken>,
     /// The X replies Helix's window manager waits for, from its reply

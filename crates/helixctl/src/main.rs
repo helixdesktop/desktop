@@ -31,7 +31,7 @@ Commands:
   outputs            The monitors
   workspaces         The workspaces
   info               The compositor: which X11 window manager runs
-                     (Helix's own with HELIX_XWM=helix, or Smithay's),
+                     (Helix's own, or Smithay's with HELIX_XWM=smithay),
                      Xwayland's display
 
 Options:
@@ -301,8 +301,8 @@ fn windows_text(windows: &Json, info: Option<&Json>) -> String {
 
 fn info_line(info: &Json) -> String {
     let wm = match info["x11_window_manager"].as_str() {
-        Some("helix") => "Helix's own (HELIX_XWM=helix)".to_owned(),
-        Some("smithay") => "Smithay's".to_owned(),
+        Some("helix") => "Helix's own".to_owned(),
+        Some("smithay") => "Smithay's (HELIX_XWM=smithay)".to_owned(),
         Some(other) => other.to_owned(),
         None => format!("none running (would be {})", if info["x11_window_manager_selected"].as_str() == Some("helix") { "Helix's own" } else { "Smithay's" }),
     };
@@ -648,7 +648,7 @@ mod tests {
         let info = serde_json::json!({ "x11_window_manager": "helix", "xwayland_display": ":1" });
         let text = windows_text(&windows, Some(&info));
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines[0], "X11 window manager: Helix's own (HELIX_XWM=helix), Xwayland :1");
+        assert_eq!(lines[0], "X11 window manager: Helix's own, Xwayland :1");
         assert!(lines[1].starts_with("ID  KIND"), "{text}");
         assert!(lines[2].contains("x11/helix ") && lines[2].contains("F max") && lines[2].contains("800x566+0+34") && lines[2].ends_with("xterm"), "{text}");
         assert!(lines[3].contains("x11/helix OR") && lines[3].contains(" H "), "{text}");

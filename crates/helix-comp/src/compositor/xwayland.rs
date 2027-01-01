@@ -1,12 +1,13 @@
 //! Xwayland: runs X11 apps as clients of Helix.
 //!
 //! The compositor starts an Xwayland server and acts as its X11 window
-//! manager (Smithay's `X11Wm`). X11 windows join the same space as Wayland
+//! manager: Helix's own (`xwm`), or Smithay's `X11Wm` with
+//! `HELIX_XWM=smithay`. X11 windows join the same space as Wayland
 //! windows and share focus, stacking, move/resize, maximize/fullscreen and
 //! the clipboard. Integration follows Smithay's `anvil` example (MIT).
 //!
-//! The window manager is Smithay's or Helix's own (`HELIX_XWM=helix`). If
-//! the one chosen fails to start, Xwayland is started again on the same
+//! The window manager is Helix's own unless `HELIX_XWM=smithay`. If the
+//! one chosen fails to start, Xwayland is started again on the same
 //! display with the other, for the rest of the session (#270).
 
 use std::os::fd::OwnedFd;
@@ -1060,7 +1061,7 @@ impl Helix {
         }
     }
 
-    // ----- Helix's own window manager (HELIX_XWM=helix, #191) -------------
+    // ----- Helix's own window manager (the default, #191) --------------------
 
     /// Run what Helix's window manager has waiting: X events, turned into
     /// what they ask of Helix.

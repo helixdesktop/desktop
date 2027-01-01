@@ -63,7 +63,7 @@ jobs:
         run: cargo test --workspace --locked
 
   # The X11 tests under a real Xwayland, with either X11 window manager:
-  # Smithay's (the default) and Helix's own (HELIX_XWM=helix, #191).
+  # Helix's own (the default, #191) and Smithay's (HELIX_XWM=smithay).
   x11:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

@@ -29,7 +29,7 @@ fn focus_at_map(fullscreen: bool) {
     let flaps: Vec<_> = events.iter().filter(|e| matches!(e, Event::FocusOut(f) if f.event == window && f.mode == NotifyMode::NORMAL && f.detail != NotifyDetail::POINTER)).collect();
     assert!(flaps.is_empty(), "the new window lost the focus while it got its surface: {flaps:?}");
     // Asked for once the window is mapped, not before (a Match error; #349).
-    if std::env::var("HELIX_XWM").is_ok_and(|v| v == "helix") {
+    if !std::env::var("HELIX_XWM").is_ok_and(|v| v == "smithay") {
         let log = session.log();
         let errors: Vec<_> = log.lines().filter(|l| l.contains("X11 error")).collect();
         assert!(errors.is_empty(), "X errors for a new window: {errors:?}");

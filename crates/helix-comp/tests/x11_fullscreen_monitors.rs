@@ -5,7 +5,7 @@
 //! with the shell's top-layer surfaces there hidden as for full screen on
 //! one. Monitors that aren't there (a bad index, one unplugged) leave it
 //! full screen on its own monitor. Only Helix's window manager
-//! (`HELIX_XWM=helix`) does this; Smithay's doesn't advertise it.
+//! (the default) does this; Smithay's doesn't advertise it.
 //!
 //! Two 800×600 monitors side by side (`HELIX_HEADLESS_OUTPUTS=2`). Which
 //! Xinerama index each is comes from the X server, as an app would ask.

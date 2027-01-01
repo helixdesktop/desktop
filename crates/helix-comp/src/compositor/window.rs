@@ -327,7 +327,7 @@ where
 }
 
 /// An X11 window, as Helix uses it: Smithay's window manager's
-/// `X11Surface`, or a window of Helix's own (`HELIX_XWM=helix`, #191).
+/// `X11Surface` (`HELIX_XWM=smithay`), or a window of Helix's own (#191).
 /// Reached as either only by the window manager glue (`xwayland.rs`) and
 /// the focus targets.
 // Smithay's X11Surface carries its atom table (as in focus.rs).
