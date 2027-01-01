@@ -3,8 +3,8 @@
 //! when its window gets focus; one that answered before and now doesn't
 //! within `check-alive-timeout` is flagged to the shell, which asks
 //! whether to wait or force it to quit. An app that never answered isn't
-//! flagged (Zoom lists the protocol and never answers: `alive.rs`). Under
-//! either window manager (`HELIX_XWM`); the shell is the test.
+//! flagged (Zoom lists the protocol and never answers: `alive.rs`). The
+//! shell is the test.
 
 mod common;
 

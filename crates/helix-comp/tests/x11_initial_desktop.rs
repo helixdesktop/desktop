@@ -13,11 +13,9 @@
 mod common;
 
 use common::xwm::{session_settings_env, until, X};
-use common::Xwm;
 use helix_test_support::headless::HeadlessSession;
 use x11rb::protocol::xproto::{AtomEnum, Window};
 
-const WHY: &str = "Smithay's window manager ignores the workspace a window asks to start on (#279)";
 
 /// Every workspace (EWMH).
 const ALL: u32 = 0xFFFF_FFFF;
@@ -68,9 +66,6 @@ fn on_the_third_workspace(x: &X, shown: Window, window: Window) {
 /// (handled already), and the property goes when it is withdrawn.
 #[test]
 fn the_property_set_before_mapping_puts_it_on_that_workspace() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(session) = session() else { return };
     let x = X::new(&session);
     let shown = shown_one(&x);
@@ -92,9 +87,6 @@ fn the_property_set_before_mapping_puts_it_on_that_workspace() {
 /// workspace, over what the property says.
 #[test]
 fn a_message_before_mapping_puts_it_on_that_workspace() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(session) = session() else { return };
     let x = X::new(&session);
     let shown = shown_one(&x);
@@ -108,9 +100,6 @@ fn a_message_before_mapping_puts_it_on_that_workspace() {
 /// 0xFFFFFFFF: on every workspace, so still shown after switching.
 #[test]
 fn all_workspaces_before_mapping_puts_it_on_every_one() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(session) = session() else { return };
     let x = X::new(&session);
     let shown = shown_one(&x);
@@ -131,9 +120,6 @@ fn all_workspaces_before_mapping_puts_it_on_every_one() {
 /// still counts.
 #[test]
 fn a_workspace_out_of_range_leaves_it_on_the_current_one() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(session) = session() else { return };
     let x = X::new(&session);
     let shown = shown_one(&x);

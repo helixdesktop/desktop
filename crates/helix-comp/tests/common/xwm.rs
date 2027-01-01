@@ -4,7 +4,8 @@
 //!
 //! They look only at what an X11 app or the shell sees (properties,
 //! events, focus, the window list), never at how the window manager does
-//! it, so the same tests hold for Smithay's window manager and Helix's.
+//! it (they held for Smithay's window manager too, before it was
+//! removed).
 
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -20,7 +21,7 @@ use wayland_protocols::ext::session_lock::v1::client::{ext_session_lock_manager_
 use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xdg_activation_v1};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt, CreateWindowAux, EventMask, PropMode, UnmapNotifyEvent, Window, WindowClass, UNMAP_NOTIFY_EVENT,
+    AtomEnum, ClientMessageEvent, ConnectionExt, CreateWindowAux, EventMask, PropMode, UnmapNotifyEvent, Window, WindowClass, UNMAP_NOTIFY_EVENT,
 };
 use x11rb::protocol::Event;
 use x11rb::rust_connection::RustConnection;
@@ -286,20 +287,8 @@ impl X {
     /// handles events in order, and answers `_NET_REQUEST_FRAME_EXTENTS`
     /// (for a window it hasn't shown) only once it got there. Not for
     /// what comes through the compositor (pointer input): those events
-    /// aren't ordered with this client's. Smithay's window manager doesn't
-    /// answer the request: there, a resize asked for a window never shown
-    /// (which Helix grants) is the marker instead (#302).
+    /// aren't ordered with this client's.
     pub fn sync(&self) {
-        if super::xwm_running() != super::Xwm::Helix {
-            let probe = self.conn.generate_id().unwrap();
-            self.conn.create_window(x11rb::COPY_DEPTH_FROM_PARENT, probe, self.root, -10, -10, 1, 1, 0, WindowClass::INPUT_OUTPUT, 0, &CreateWindowAux::new()).unwrap();
-            self.conn.configure_window(probe, &ConfigureWindowAux::new().width(2).height(3)).unwrap();
-            self.flush();
-            until("the window manager never got to a resize request (sync)", || self.size(probe) == (2, 3));
-            self.conn.destroy_window(probe).unwrap();
-            self.flush();
-            return;
-        }
         let probe = self.conn.generate_id().unwrap();
         self.conn.create_window(x11rb::COPY_DEPTH_FROM_PARENT, probe, self.root, -10, -10, 1, 1, 0, WindowClass::INPUT_OUTPUT, 0, &CreateWindowAux::new()).unwrap();
         let request = self.atom("_NET_REQUEST_FRAME_EXTENTS");

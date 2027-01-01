@@ -5,8 +5,7 @@
 //! says a token is a launch's with `gtk_shell1.notify_launch`; the launch
 //! ends when the token is used, a window of the app maps, the X11 app sends
 //! `_NET_STARTUP_INFO` "remove:", or after a timeout. An X11 launcher's
-//! "new:" starts one too. Under either window manager (`HELIX_XWM`); the
-//! shell is the test, the pointer image is the test input socket's
+//! "new:" starts one too. The shell is the test, the pointer image is the test input socket's
 //! `cursor` answer.
 //!
 //! The shell hears when each launch it announced ends

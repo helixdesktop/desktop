@@ -401,9 +401,6 @@ fn the_pointer_outside_an_input_shape_goes_through() {
 /// (`_NET_WM_STATE_FOCUSED`), not only `_NET_ACTIVE_WINDOW`.
 #[test]
 fn an_app_moving_focus_among_its_windows_moves_helix_focus() {
-    if common::known_failure(&[common::Xwm::Smithay], "only _NET_ACTIVE_WINDOW follows an app's own focus move (#234)") {
-        return;
-    }
     let Some(session) = xwm::session() else { return };
     let x = X::new(&session);
     let a = x.mapped();
@@ -423,9 +420,6 @@ fn an_app_moving_focus_among_its_windows_moves_helix_focus() {
 /// `x11_windows::typing_reaches_an_app_whose_focused_window_takes_no_input`.)
 #[test]
 fn a_no_input_window_takes_the_focus_from_another_app() {
-    if common::known_failure(&[common::Xwm::Smithay], "leaves the X focus with the other app (#356)") {
-        return;
-    }
     let Some(session) = xwm::session() else { return };
     let (typing_app, eyes_app) = (X::new(&session), X::new(&session));
     let typing = window_with(&typing_app, Some(true), &[]);

@@ -9,18 +9,6 @@ pub mod record;
 pub mod xdnd;
 pub mod xwm;
 
-/// The X11 window manager the compositor under test runs: Helix's own
-/// unless `HELIX_XWM=smithay` (helixdesktop/desktop#191).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Xwm {
-    Smithay,
-    Helix,
-}
-
-pub fn xwm_running() -> Xwm {
-    if std::env::var("HELIX_XWM").is_ok_and(|v| v == "smithay") { Xwm::Smithay } else { Xwm::Helix }
-}
-
 /// Whether `session` has no Xwayland, so an X11 test is skipped; with
 /// `HELIX_REQUIRE_X11=1` (the CI X11 job) that's a failure instead, so the
 /// job can't pass with nothing tested (#235).
@@ -34,30 +22,6 @@ pub fn no_xwayland(session: &helix_test_support::headless::HeadlessSession) -> b
         panic!("no Xwayland, and HELIX_REQUIRE_X11=1; the session's log ends:\n{}", tail.join("\n"));
     }
     eprintln!("no Xwayland; skipped");
-    true
-}
-
-/// Whether to skip a test that fails, for `why`, on the window managers
-/// in `on` (it passes as skipped there). `HELIX_RUN_KNOWN_FAILURES=1`
-/// runs it anyway.
-#[must_use]
-pub fn known_failure(on: &[Xwm], why: &str) -> bool {
-    let xwm = xwm_running();
-    if !on.contains(&xwm) || std::env::var("HELIX_RUN_KNOWN_FAILURES").is_ok_and(|v| v == "1") {
-        return false;
-    }
-    eprintln!("skipped: known to fail on {xwm:?}'s window manager: {why}");
-    true
-}
-
-/// Whether to skip a test of something Helix's window manager doesn't do
-/// yet (`step` of #191 brings it).
-#[must_use]
-pub fn not_yet(step: &str) -> bool {
-    if xwm_running() != Xwm::Helix || std::env::var("HELIX_RUN_KNOWN_FAILURES").is_ok_and(|v| v == "1") {
-        return false;
-    }
-    eprintln!("skipped: not yet in Helix's window manager ({step})");
     true
 }
 

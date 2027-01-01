@@ -4,7 +4,6 @@
 //! after it is shown (Wine's SetWindowPos, installers, launchers) goes
 //! there, kept on a monitor. At first map a position the user asked for
 //! (`USPosition`) is kept, one the program chose (`PPosition`) is not.
-//! Under either window manager (`HELIX_XWM`).
 
 mod common;
 

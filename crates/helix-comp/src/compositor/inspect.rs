@@ -148,7 +148,7 @@ fn toplevel_state(state: &ToplevelState) -> Json {
     })
 }
 
-/// `_NET_WM_WINDOW_TYPE_*` for Smithay's type.
+/// `_NET_WM_WINDOW_TYPE_*` for a window type.
 fn window_type_atom(kind: WmWindowType) -> &'static str {
     match kind {
         WmWindowType::Combo => "_NET_WM_WINDOW_TYPE_COMBO",
@@ -212,53 +212,26 @@ fn x11_properties(x: &X11Window) -> Json {
         "net_wm_pid": x.pid(),
         "gtk_frame_extents": x.shadow(),
     });
-    let extra = match x {
-        X11Window::Smithay(s) => {
-            // The atoms as the client wrote them, named as Helix's own
-            // window manager names them (#335).
-            let names = |atoms: Vec<u32>| atoms.into_iter().map(|atom| s.atom_name(atom).map_or_else(|| format!("atom {atom}"), str::to_owned)).collect::<Vec<_>>();
-            let mut state = names(s.net_state_atoms());
-            state.sort();
-            let hints = s.hints();
-            json!({
-                "window_manager": "smithay",
-                "managed": !s.is_override_redirect(),
-                "mapped": s.is_mapped(),
-                "net_wm_window_type": names(s.window_type_atoms()),
-                "net_wm_state": state,
-                "wm_normal_hints": size_hints(s.size_hints().as_ref()),
-                "motif_wm_hints": motif(&s.motif_hints_raw()),
-                "wm_protocols": names(s.protocol_atoms()),
-                "net_startup_id": s.startup_id(),
-                "wm_hints": hints.map(|h| json!({
-                    "input": h.input,
-                    "urgent": h.urgent,
-                    "initial_state": h.initial_state.map(|s| format!("{s:?}")),
-                })),
-            })
-        }
-        X11Window::Helix(w) => {
-            let i = w.inspect();
-            let hints = w.hints();
-            json!({
-                "window_manager": "helix",
-                "managed": i.managed,
-                "mapped": i.viewable,
-                "net_wm_window_type": i.window_types,
-                "net_wm_state": i.net_state,
-                "wm_normal_hints": size_hints(i.size_hints.as_ref()),
-                "motif_wm_hints": motif(&i.motif),
-                "wm_protocols": i.protocols,
-                "net_startup_id": i.startup_id,
-                "wm_hints": i.hints_set.then(|| json!({
-                    "input": hints.input,
-                    "urgent": hints.urgent,
-                    "initial_state": if hints.iconic { "Iconic" } else { "Normal" },
-                })),
-                "sync_request": i.sync.map(|(counter, broken)| json!({ "counter": counter, "timed_out": broken })),
-            })
-        }
-    };
+    let w = x.helix();
+    let i = w.inspect();
+    let hints = w.hints();
+    let extra = json!({
+        "window_manager": "helix",
+        "managed": i.managed,
+        "mapped": i.viewable,
+        "net_wm_window_type": i.window_types,
+        "net_wm_state": i.net_state,
+        "wm_normal_hints": size_hints(i.size_hints.as_ref()),
+        "motif_wm_hints": motif(&i.motif),
+        "wm_protocols": i.protocols,
+        "net_startup_id": i.startup_id,
+        "wm_hints": i.hints_set.then(|| json!({
+            "input": hints.input,
+            "urgent": hints.urgent,
+            "initial_state": if hints.iconic { "Iconic" } else { "Normal" },
+        })),
+        "sync_request": i.sync.map(|(counter, broken)| json!({ "counter": counter, "timed_out": broken })),
+    });
     if let (Some(out), Json::Object(extra)) = (out.as_object_mut(), extra) {
         out.extend(extra);
     }
@@ -360,8 +333,9 @@ impl Helix {
             }
             What::Compositor => json!({
                 "version": env!("CARGO_PKG_VERSION"),
-                "x11_window_manager": if self.hxwm.is_some() { json!("helix") } else if self.xwm.is_some() { json!("smithay") } else { Json::Null },
-                "x11_window_manager_selected": if super::xwm::helix_selected() { "helix" } else { "smithay" },
+                "x11_window_manager": if self.hxwm.is_some() { json!("helix") } else { Json::Null },
+                // Kept for the contract: only Helix's is left (#191).
+                "x11_window_manager_selected": "helix",
                 "xwayland_display": self.xdisplay.map(|d| format!(":{d}")),
                 "xwayland_scale": self.xwayland_scale,
                 "backend": if self.udev.is_some() { "drm" } else if self.headless { "headless" } else { "nested" },

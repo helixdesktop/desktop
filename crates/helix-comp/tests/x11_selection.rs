@@ -367,9 +367,6 @@ fn a_large_x11_copy_pastes_whole_twice() {
 /// is made to wait for the reader.
 #[test]
 fn a_large_x11_copy_reaches_a_slow_reader_whole() {
-    if common::known_failure(&[common::Xwm::Smithay], "Smithay's window manager reads a whole incremental X11 copy ahead of the Wayland reader (#228)") {
-        return;
-    }
     let Some(session) = xwm::session() else { return };
     let picture = data(16 * 1024 * 1024 + 5, 6);
     let finished = x11_owner(&session, vec![("image/png", picture.clone())], false);
@@ -697,9 +694,6 @@ fn quirky_owner(session: &HeadlessSession, refuse_targets: bool, time_offset: u3
 /// the last copy's offer still up.
 #[test]
 fn an_owner_refusing_targets_is_pasted_as_text() {
-    if common::known_failure(&[common::Xwm::Smithay], "an X11 owner refusing TARGETS is never offered to Wayland apps (#234)") {
-        return;
-    }
     let Some(session) = xwm::session() else { return };
     let mut app = wayland_app(&session);
     app.copy("text/plain;charset=utf-8", b"the Wayland copy");
@@ -751,7 +745,6 @@ fn two_types_asked_for_at_once_by_one_window() {
     assert_eq!(got, vec![Some(b"twice".to_vec()), Some(b"twice".to_vec())], "one of the two requests was refused");
 }
 
-const MULTIPLE_WHY: &str = "Smithay's window manager refuses MULTIPLE requests (#283)";
 
 /// X133: MULTIPLE (ICCCM 2.6.2: several targets in one request, as
 /// target and property pairs in an ATOM_PAIR property): each pair is
@@ -762,9 +755,6 @@ const MULTIPLE_WHY: &str = "Smithay's window manager refuses MULTIPLE requests (
 #[test]
 fn a_multiple_request_is_answered_at_once() {
     let Some(session) = xwm::session() else { return };
-    if common::known_failure(&[common::Xwm::Smithay], MULTIPLE_WHY) {
-        return;
-    }
     let mut app = wayland_app(&session);
     let picture = data(5000, 3);
     app.copy_types(&[("text/plain;charset=utf-8", b"several"), ("image/png", &picture)]);
@@ -806,9 +796,6 @@ fn a_multiple_request_is_answered_at_once() {
 #[test]
 fn targets_list_multiple() {
     let Some(session) = xwm::session() else { return };
-    if common::known_failure(&[common::Xwm::Smithay], MULTIPLE_WHY) {
-        return;
-    }
     let mut app = wayland_app(&session);
     app.copy("text/plain;charset=utf-8", b"listed");
     let names = while_serving(&mut app, || {
@@ -825,9 +812,6 @@ fn targets_list_multiple() {
 #[test]
 fn a_large_pair_of_a_multiple_request_goes_incrementally() {
     let Some(session) = xwm::session() else { return };
-    if common::known_failure(&[common::Xwm::Smithay], MULTIPLE_WHY) {
-        return;
-    }
     let mut app = wayland_app(&session);
     let picture = data(1024 * 1024 + 77, 5);
     app.copy_types(&[("text/plain;charset=utf-8", b"small"), ("image/png", &picture)]);
@@ -851,9 +835,6 @@ fn a_large_pair_of_a_multiple_request_goes_incrementally() {
 #[test]
 fn a_malformed_multiple_request_is_refused() {
     let Some(session) = xwm::session() else { return };
-    if common::known_failure(&[common::Xwm::Smithay], MULTIPLE_WHY) {
-        return;
-    }
     let mut app = wayland_app(&session);
     app.copy("text/plain;charset=utf-8", b"well formed");
     let (refused, good) = while_serving(&mut app, || {
@@ -890,9 +871,6 @@ fn a_malformed_multiple_request_is_refused() {
 #[test]
 fn a_multiple_requestor_gone_halfway_does_not_hold_up_others() {
     let Some(session) = xwm::session() else { return };
-    if common::known_failure(&[common::Xwm::Smithay], MULTIPLE_WHY) {
-        return;
-    }
     let mut app = wayland_app(&session);
     let picture = data(2 * 1024 * 1024, 9);
     app.copy_types(&[("text/plain;charset=utf-8", b"still here"), ("image/png", &picture)]);
@@ -927,9 +905,6 @@ fn a_multiple_requestor_gone_halfway_does_not_hold_up_others() {
 #[test]
 fn xwayland_going_away_mid_multiple_request() {
     let Some(session) = xwm::session() else { return };
-    if common::known_failure(&[common::Xwm::Smithay], MULTIPLE_WHY) {
-        return;
-    }
     let mut app = wayland_app(&session);
     let picture = data(2 * 1024 * 1024, 11);
     app.copy_types(&[("text/plain;charset=utf-8", b"after the restart"), ("image/png", &picture)]);
