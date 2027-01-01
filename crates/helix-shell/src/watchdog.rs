@@ -239,8 +239,13 @@ fn describe_thread(stat: &str, syscall: &str, wchan: &str) -> String {
     let number = syscall.split_whitespace().next().and_then(|n| n.parse::<libc::c_long>().ok());
     let call = match number {
         Some(libc::SYS_futex) => "futex (a lock)".to_owned(),
-        Some(libc::SYS_poll | libc::SYS_ppoll) => "poll".to_owned(),
-        Some(libc::SYS_epoll_wait | libc::SYS_epoll_pwait) => "epoll_wait".to_owned(),
+        // aarch64 has only the p-variants (no poll or epoll_wait).
+        #[cfg(target_arch = "x86_64")]
+        Some(libc::SYS_poll) => "poll".to_owned(),
+        #[cfg(target_arch = "x86_64")]
+        Some(libc::SYS_epoll_wait) => "epoll_wait".to_owned(),
+        Some(libc::SYS_ppoll) => "poll".to_owned(),
+        Some(libc::SYS_epoll_pwait) => "epoll_wait".to_owned(),
         Some(libc::SYS_read) => "read".to_owned(),
         Some(libc::SYS_write) => "write".to_owned(),
         Some(libc::SYS_recvmsg | libc::SYS_recvfrom) => "recvmsg".to_owned(),
@@ -410,7 +415,7 @@ mod tests {
         let stat = |state: &str| format!("4242 (ui (main) x) {state} 1 2 3");
         assert_eq!(describe_thread(&stat("R"), "running", "0"), "running");
         assert_eq!(describe_thread(&stat("S"), &format!("{} 0x7f 0x80", libc::SYS_futex), "futex_wait_queue"), "waiting in futex (a lock) at futex_wait_queue");
-        assert_eq!(describe_thread(&stat("S"), &format!("{} 0x1", libc::SYS_poll), "0"), "waiting in poll");
+        assert_eq!(describe_thread(&stat("S"), &format!("{} 0x1", libc::SYS_ppoll), "0"), "waiting in poll");
         assert_eq!(describe_thread(&stat("D"), "running", ""), "in the kernel (disk)");
         assert_eq!(describe_thread("", "", ""), "state ?");
     }
