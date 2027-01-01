@@ -18,6 +18,7 @@ mod frames;
 mod gamma;
 mod grabs;
 mod gtk_shell;
+mod xwayland_shell;
 mod handlers;
 mod input;
 mod tablet_input;
@@ -90,8 +91,6 @@ use smithay::wayland::selection::primary_selection::PrimarySelectionState;
 use smithay::wayland::viewporter::ViewporterState;
 use smithay::wayland::session_lock::SessionLockManagerState;
 use smithay::wayland::xdg_activation::XdgActivationState;
-use smithay::wayland::xwayland_shell::XWaylandShellState;
-use smithay::xwayland::X11Wm;
 use smithay::wayland::output::OutputManagerState;
 use smithay::wayland::selection::data_device::DataDeviceState;
 use smithay::wayland::shell::wlr_layer::{Layer, WlrLayerShellState};
@@ -221,10 +220,7 @@ pub struct Helix {
     pub headless: bool,
     /// The headless backend's GPU (`HELIX_HEADLESS_GPU`), if any.
     pub headless_gpu: Option<Box<headless::HeadlessGpu>>,
-    /// The X11 window manager for Xwayland, once it is running.
-    pub xwm: Option<X11Wm>,
-    /// Helix's own X11 window manager, unless Smithay's is chosen
-    /// (`HELIX_XWM=smithay`, #191).
+    /// Helix's X11 window manager for Xwayland, once it is running (#191).
     pub hxwm: Option<xwm::Xwm>,
     pub hxwm_source: Option<smithay::reexports::calloop::RegistrationToken>,
     /// The X replies Helix's window manager waits for, from its reply
@@ -267,7 +263,6 @@ pub struct Helix {
     pub xwayland_scale: i32,
     /// Input capture sessions and the capture going on.
     pub input_capture: input_capture::InputCaptureState,
-    pub xwayland_shell_state: XWaylandShellState,
     pub session_lock_state: SessionLockManagerState,
     pub lock: lock::LockState,
     /// Connector of the primary monitor, as last configured.
@@ -398,6 +393,7 @@ impl Helix {
                 helix_comp::toplevel_icon::create_global::<Helix>(&dh, &icons::ICON_SIZES);
                 helix_comp::tearing_control::create_global::<Helix>(&dh);
                 gtk_shell::create_global(&dh);
+                xwayland_shell::create_global(&dh);
                 protocols::globals(&dh)
             },
             keyboard_shortcuts_inhibit_state: smithay::wayland::keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState::new::<Self>(&dh),
@@ -434,7 +430,6 @@ impl Helix {
             udev: None,
             headless: false,
             headless_gpu: None,
-            xwm: None,
             hxwm: None,
             hxwm_source: None,
             hxwm_replies: None,
@@ -454,7 +449,6 @@ impl Helix {
             x11_offered: [None, None],
             xwayland_scale: 0,
             input_capture: Default::default(),
-            xwayland_shell_state: XWaylandShellState::new::<Self>(&dh),
             session_lock_state: SessionLockManagerState::new::<Self, _>(&dh, lock::can_lock),
             lock: lock::LockState::default(),
             events,
@@ -675,7 +669,7 @@ impl Helix {
             None => cmd.env_remove("DISPLAY"),
         };
         // See `announce_socket`: Java and Helix's own window manager.
-        if self.xdisplay.is_some() && xwm::helix_selected() {
+        if self.xdisplay.is_some() {
             cmd.env("_JAVA_AWT_WM_NONREPARENTING", "1");
         }
         match helix_comp::xauth::current().filter(|_| self.xdisplay.is_some()) {

@@ -16,11 +16,9 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use common::xwm::{session_env, until, X, SCREEN};
-use common::Xwm;
 use helix_test_support::headless::HeadlessSession;
 use x11rb::protocol::xinerama::ConnectionExt as _;
 
-const WHY: &str = "Smithay's window manager has no _NET_WM_FULLSCREEN_MONITORS (#226)";
 
 fn two_monitors() -> Option<HeadlessSession> {
     session_env(vec![("HELIX_HEADLESS_OUTPUTS".to_owned(), "2".to_owned())])
@@ -90,9 +88,6 @@ fn panels_shown(session: &HeadlessSession, shown: bool, what: &str) {
 /// Helix's window manager says it does it.
 #[test]
 fn it_is_supported() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(session) = two_monitors() else { return };
     let x = X::new(&session);
     let supported = x.get32(x.root, "_NET_SUPPORTED").unwrap_or_default();
@@ -104,9 +99,6 @@ fn it_is_supported() {
 /// property says so.
 #[test]
 fn one_monitor_named_before_full_screen() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(session) = two_monitors() else { return };
     let x = X::new(&session);
     let (left, right) = indices(&x);
@@ -124,9 +116,6 @@ fn one_monitor_named_before_full_screen() {
 /// spanning both monitors.
 #[test]
 fn monitors_named_before_mapping() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(session) = two_monitors() else { return };
     let x = X::new(&session);
     let (left, right) = indices(&x);
@@ -144,9 +133,6 @@ fn monitors_named_before_mapping() {
 /// to it.
 #[test]
 fn spanning_two_monitors_while_full_screen() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(session) = two_monitors() else { return };
     let x = X::new(&session);
     let (left, right) = indices(&x);
@@ -171,9 +157,6 @@ fn spanning_two_monitors_while_full_screen() {
 /// leaves the window full screen on the one it is on.
 #[test]
 fn missing_monitors_fall_back_to_the_windows_own() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(mut session) = two_monitors() else { return };
     let x = X::new(&session);
     let (left, right) = indices(&x);

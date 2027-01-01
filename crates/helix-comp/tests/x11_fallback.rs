@@ -1,68 +1,54 @@
-//! The X11 window manager `HELIX_XWM` asks for fails to start (#270):
-//! Xwayland is started again on the same display with the other one, which
-//! stays for the rest of the session, and X11 apps run.
+//! The X11 window manager fails to start (#270; catalog X141): there is no
+//! other to fall back to since Smithay's was removed (#191), so the
+//! compositor says why and goes on without X11 apps: no X display is
+//! announced, Xwayland isn't started again, and Wayland apps run.
 //!
 //! The failure is injected with `HELIX_XWM_FAIL_START=1` (debug builds
-//! only): Helix's window manager fails partway through becoming the window
-//! manager, Smithay's before it begins.
+//! only): the window manager fails partway through becoming the window
+//! manager.
 
-mod common;
+use std::os::unix::net::UnixStream;
+use std::time::Duration;
 
-use common::xwm::{kill_xwayland, restarted_xwayland, session_env, X};
-use common::{xwm_running, Xwm};
+use helix_test_support::headless::{HeadlessSession, Options};
+use wayland_client::globals::{registry_queue_init, GlobalListContents};
+use wayland_client::protocol::wl_registry;
+use wayland_client::{Connection, Dispatch, QueueHandle};
 
-/// The name the running window manager gives itself
-/// (`_NET_SUPPORTING_WM_CHECK`'s `_NET_WM_NAME`).
-fn wm_name(x: &X) -> String {
-    let check = x.get32(x.root, "_NET_SUPPORTING_WM_CHECK").and_then(|v| v.first().copied()).expect("a window manager check window");
-    let (_, name) = x.get8(check, "_NET_WM_NAME").expect("the window manager's name");
-    String::from_utf8_lossy(&name).into_owned()
-}
+struct State;
 
-/// How many Xwayland processes serve `display` (`Xwayland :N ...`).
-fn xwaylands(display: &str) -> usize {
-    let Ok(dir) = std::fs::read_dir("/proc") else { return 0 };
-    dir.flatten()
-        .filter(|entry| {
-            let Ok(cmdline) = std::fs::read(entry.path().join("cmdline")) else { return false };
-            let mut args = cmdline.split(|b| *b == 0);
-            args.next().is_some_and(|p| p.ends_with(b"Xwayland")) && args.next() == Some(display.as_bytes())
-        })
-        .count()
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
+    fn event(_: &mut Self, _: &wl_registry::WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
 }
 
 #[test]
-fn x11_apps_run_when_the_chosen_window_manager_fails_to_start() {
+fn wayland_apps_run_when_the_window_manager_fails_to_start() {
+    let comp = std::path::PathBuf::from(env!("CARGO_BIN_EXE_helix-comp"));
     let env = vec![("HELIX_XWM_FAIL_START".to_owned(), "1".to_owned())];
-    let Some(session) = session_env(env) else { return };
-    let (other, other_name) = match xwm_running() {
-        Xwm::Helix => ("Smithay's X11 window manager", "Smithay X WM"),
-        Xwm::Smithay => ("Helix's X11 window manager", "Helix"),
-    };
+    let Some(session) = HeadlessSession::start(Options { comp: &comp, shell: None, size: (1280, 720), settings: "", env }) else { return };
+    if !session.wait_for_log("Xwayland", Duration::from_secs(10)) {
+        eprintln!("no Xwayland in this environment; skipped");
+        return;
+    }
 
-    // The log says why, and which window manager took over, on which
-    // display: the one the session was given (DISPLAY unchanged).
+    // The log says why, once.
+    assert!(session.wait_for_log("cannot manage Xwayland windows; X11 apps will not run", Duration::from_secs(10)), "no failure in the log:\n{}", session.log());
     let log = session.log();
-    let line = log.lines().find(|l| l.contains("failed to start") && l.contains(&format!("falling back to {other}"))).unwrap_or_else(|| panic!("no fallback in the log:\n{log}"));
+    let line = log.lines().find(|l| l.contains("cannot manage Xwayland windows")).unwrap_or_default();
     assert!(line.contains("HELIX_XWM_FAIL_START"), "the reason is logged: {line}");
-    let display = session.x_display.trim_start_matches(':');
-    assert!(line.contains(&format!("display={display}")), "fell back on the session's display {}: {line}", session.x_display);
-    assert!(log.contains(&format!("xwm=\"{other}\"")) || log.contains(&format!("xwm={other}")), "Xwayland ready with {other}:\n{log}");
+    // No other window manager, no second try.
+    assert!(!log.contains("falling back") && !log.contains("Xwayland ready"), "no fallback:\n{log}");
+    assert!(session.x_display.is_empty(), "no X display is announced: {:?}", session.x_display);
 
-    // The Xwayland the failed one ran on is gone: one X server on the
-    // display.
-    common::xwm::until("the first Xwayland exits", || xwaylands(&session.x_display) == 1);
+    // Wayland apps connect and see the compositor's globals; the Xwayland
+    // shell isn't among them (Xwayland alone sees it).
+    let conn = Connection::from_socket(UnixStream::connect(&session.wayland_display).unwrap()).unwrap();
+    let (globals, _queue) = registry_queue_init::<State>(&conn).expect("the registry");
+    let names: Vec<String> = globals.contents().clone_list().into_iter().map(|g| g.interface).collect();
+    assert!(names.iter().any(|n| n == "wl_compositor"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "xwayland_shell_v1"), "{names:?}");
 
-    // X11 apps map and are managed, by the other window manager.
-    let x = X::new(&session);
-    assert_eq!(wm_name(&x), other_name);
-    let window = x.mapped();
-    assert!(x.client_list().contains(&window), "the window is listed");
-    drop(x);
-
-    // Remembered: Xwayland started again later keeps the other one.
-    let killed = kill_xwayland(&session);
-    let x = restarted_xwayland(&session, killed);
-    assert_eq!(wm_name(&x), other_name);
-    x.mapped();
+    // Still so a while later.
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(session.log().matches("cannot manage Xwayland windows").count(), 1, "tried again:\n{}", session.log());
 }

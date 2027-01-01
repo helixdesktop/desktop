@@ -1,8 +1,7 @@
 //! Hidden X11 windows (minimized, on another workspace) are stacked below
 //! the shown ones on the X server (#232): X routes drags between X11 apps
 //! and answers XQueryPointer by its own stack, so a hidden window left
-//! above a shown one would get them. Under either window manager
-//! (`HELIX_XWM`).
+//! above a shown one would get them.
 //!
 //! Three windows, bottom to top: the middle one is hidden. Focus goes to
 //! the top one, so nothing else moves the middle one below the bottom one.

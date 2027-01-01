@@ -466,9 +466,6 @@ fn a_window_put_into_another_is_no_longer_listed() {
 /// new window: managed with its own size, not the old window's.
 #[test]
 fn an_id_given_out_again_is_a_new_window() {
-    if common::known_failure(&[common::Xwm::Smithay], "a window id given out again keeps the old window's size (#231)") {
-        return;
-    }
     let Some(session) = xwm::session() else { return };
     let x = X::new(&session);
     let window = x.mapped();

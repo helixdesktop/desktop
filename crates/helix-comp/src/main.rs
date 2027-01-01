@@ -233,6 +233,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     stop_on_signals(state.loop_signal.clone());
 
+    compositor::xwm::warn_old_choice();
     state.start_xwayland(None, move |state, xdisplay| {
         let _ = xdisplay_tx.send(xdisplay);
         if let Some(program) = shell {
@@ -446,12 +447,10 @@ async fn announce_socket(conn: &zbus::Connection, socket: &str, xdisplay: Option
                 sm.setenv("XAUTHORITY", &auth.path.to_string_lossy()).await?;
             }
             sm.setenv("DISPLAY", &format!(":{n}")).await?;
-            if compositor::xwm::helix_selected() {
-                // Java takes a window manager it doesn't know by name for
-                // a reparenting one, and shows blank windows under one
-                // that isn't (Helix's own; #191).
-                sm.setenv("_JAVA_AWT_WM_NONREPARENTING", "1").await?;
-            }
+            // Java takes a window manager it doesn't know by name for a
+            // reparenting one, and shows blank windows under one that
+            // isn't (Helix's; #191).
+            sm.setenv("_JAVA_AWT_WM_NONREPARENTING", "1").await?;
         }
         sm.setenv("WAYLAND_DISPLAY", socket).await
     }

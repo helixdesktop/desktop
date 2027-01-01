@@ -1,11 +1,11 @@
 //! `_NET_WM_PING` and `_NET_WM_ICON` for X11 apps (helixdesktop/spec
 //! `contracts/wayland/README.md`, "Unresponsive apps" and "Window
-//! switching"). Smithay's window manager does not pass these on, so Helix
-//! keeps a connection of its own to Xwayland: it sends the pings, reads
+//! switching"). Helix keeps a connection of its own to Xwayland for them,
+//! apart from the window manager's: it sends the pings, reads
 //! icons, and a thread watches for ping answers and icon changes.
 //!
 //! It is also the X11 side of keeping the clipboard (#284;
-//! [`super::clipboard_keep`]), for either window manager: it owns
+//! [`super::clipboard_keep`]): it owns
 //! `CLIPBOARD_MANAGER` and passes on `SAVE_TARGETS` (freedesktop's
 //! ClipboardManager spec), and follows who owns CLIPBOARD (XFixes): whether
 //! an owner went away or cleared it, and whether a new one says what it
@@ -34,8 +34,6 @@ pub struct X11Ping {
     conn: Arc<RustConnection>,
     wm_protocols: Atom,
     net_wm_ping: Atom,
-    net_wm_state: Atom,
-    net_wm_state_hidden: Atom,
     /// Questions for the asking thread.
     asks: std::sync::mpsc::Sender<Ask>,
     /// It follows CLIPBOARD's owner and is the clipboard manager.
@@ -383,7 +381,6 @@ impl X11Ping {
         let may_grab = atom("_XWAYLAND_MAY_GRAB_KEYBOARD")?;
         let net_wm_pid = atom("_NET_WM_PID")?;
         let (net_startup_id, client_leader) = (atom("_NET_STARTUP_ID")?, atom("WM_CLIENT_LEADER")?);
-        let net_wm_state_hidden = atom("_NET_WM_STATE_HIDDEN")?;
         let (net_wm_state, demands_attention) = (atom("_NET_WM_STATE")?, atom("_NET_WM_STATE_DEMANDS_ATTENTION")?);
         let (startup_info_begin, startup_info) = (atom("_NET_STARTUP_INFO_BEGIN")?, atom("_NET_STARTUP_INFO")?);
         let clipboard = Clipboard::start(&conn, root, &atom).map_err(|err| tracing::warn!(err, "cannot follow the X11 clipboard")).ok();
@@ -498,7 +495,7 @@ impl X11Ping {
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Self { conn, wm_protocols, net_wm_ping, net_wm_state, net_wm_state_hidden, asks, watches_clipboard })
+        Ok(Self { conn, wm_protocols, net_wm_ping, asks, watches_clipboard })
     }
 
     /// Find out whether `window` takes pings, and its app: answered with
@@ -531,15 +528,6 @@ impl X11Ping {
     /// feedback: answered with [`X11Note::NewWindowStartupId`].
     pub fn ask_new_window_startup_id(&self, window: Window) {
         let _ = self.asks.send(Ask::StartupId(window, true));
-    }
-
-    /// Add `_NET_WM_STATE_HIDDEN` to `window`'s `_NET_WM_STATE` (appended,
-    /// so nothing waits on a reply). For Smithay's window manager, which
-    /// takes a window starting Iconic as hidden but writes the property
-    /// only when its state changes (#288).
-    pub fn add_hidden_state(&self, window: Window) {
-        let _ = self.conn.change_property32(PropMode::APPEND, window, self.net_wm_state, AtomEnum::ATOM, &[self.net_wm_state_hidden]);
-        let _ = self.conn.flush();
     }
 
     /// Answer an X11 app's `SAVE_TARGETS`: saved (`ok`) or not.

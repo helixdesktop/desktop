@@ -1,7 +1,6 @@
 //! A window's dialogs (non-modal too: JetBrains Find, GIMP and Krita tool
 //! dialogs, Wine owned windows) stay above it when it is raised, as in
-//! mutter (#225). X11 dialogs under either window manager (`HELIX_XWM`),
-//! and Wayland ones (xdg_toplevel.set_parent).
+//! mutter (#225). X11 dialogs and Wayland ones (xdg_toplevel.set_parent).
 
 mod common;
 

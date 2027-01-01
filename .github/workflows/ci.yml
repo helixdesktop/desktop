@@ -62,15 +62,11 @@ jobs:
           HELIX_SPEC_DIR: ${{ github.workspace }}/spec
         run: cargo test --workspace --locked
 
-  # The X11 tests under a real Xwayland, with either X11 window manager:
-  # Helix's own (the default, #191) and Smithay's (HELIX_XWM=smithay).
+  # The X11 tests under a real Xwayland, with Helix's X11 window manager
+  # (#191).
   x11:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        xwm: [smithay, helix]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,7 +90,6 @@ jobs:
       - name: X11 tests
         working-directory: helix-desktop
         env:
-          HELIX_XWM: ${{ matrix.xwm }}
           # A session without Xwayland fails instead of skipping: the job
           # can't pass with nothing tested (#235).
           HELIX_REQUIRE_X11: "1"
@@ -110,13 +105,12 @@ jobs:
       - name: X11 shell tests
         working-directory: helix-desktop
         env:
-          HELIX_XWM: ${{ matrix.xwm }}
           HELIX_REQUIRE_X11: "1"
         run: cargo test -p helix-shell --locked --no-fail-fast --test window_menu_touch_headless
 
   # The X11 tests that need Xwayland 24.1 or newer (scaled sessions, input
   # shapes) skip on ubuntu-24.04's 23.2: run them in Ubuntu 26.04 (Helix's
-  # own target), under Helix's window manager (#237).
+  # own target) (#237).
   x11-newer-xwayland:
     runs-on: ubuntu-24.04
     container: ubuntu:26.04
@@ -157,7 +151,6 @@ jobs:
       - name: X11 tests
         working-directory: helix-desktop
         env:
-          HELIX_XWM: helix
           HELIX_REQUIRE_X11: "1"
           HELIX_REQUIRE_NEW_XWAYLAND: "1"
         run: >

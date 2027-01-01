@@ -105,9 +105,7 @@ fn the_window_manager_identifies_itself() {
     let (kind, name) = x.get8(check, "_NET_WM_NAME").expect("the check window has no _NET_WM_NAME");
     assert_eq!(kind, x.atom("UTF8_STRING"));
     assert!(!name.is_empty() && std::str::from_utf8(&name).is_ok(), "the window manager's name: {name:?}");
-    if common::xwm_running() == common::Xwm::Helix {
-        assert_eq!(name, b"Helix", "Helix's window manager doesn't say it is Helix (Java looks at this name)");
-    }
+    assert_eq!(name, b"Helix", "Helix's window manager doesn't say it is Helix (Java looks at this name)");
 }
 
 /// X49: the window manager and compositing manager selections are owned
@@ -293,9 +291,6 @@ fn motif_hints_without_decorations_get_no_title_bar() {
 /// only the window manager sets, not unknown numbers.
 #[test]
 fn states_a_client_may_not_set_are_dropped() {
-    if common::known_failure(&[common::Xwm::Smithay], "any atom a client puts in _NET_WM_STATE before mapping is kept (#234)") {
-        return;
-    }
     let Some(session) = xwm::session() else { return };
     let x = X::new(&session);
     let window = x.window();

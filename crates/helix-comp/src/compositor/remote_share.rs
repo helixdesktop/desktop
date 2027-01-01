@@ -180,7 +180,7 @@ impl Helix {
                 Ok(())
             }
             Some(ServerSelection::X11) => {
-                if self.xwm.is_none() && self.hxwm.is_none() {
+                if self.hxwm.is_none() {
                     return Err(failed("no X11"));
                 }
                 self.x11_paste_selection(SelectionTarget::Clipboard, mime_type, fd);

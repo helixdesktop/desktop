@@ -25,7 +25,7 @@
 //! X11 apps also find a clipboard manager (`CLIPBOARD_MANAGER`): GTK 3
 //! and Qt apps ask it to save the clipboard (`SAVE_TARGETS`) before they
 //! exit, and are answered once the copy is kept ([`super::x11ping`] owns
-//! it, for either window manager). And an X11 app that takes the clipboard
+//! it). And an X11 app that takes the clipboard
 //! but never says what it offers (its `TARGETS` never answered) doesn't
 //! leave the last copy offered to Wayland apps (#270).
 //!

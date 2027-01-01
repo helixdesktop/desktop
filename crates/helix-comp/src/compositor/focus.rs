@@ -1,6 +1,6 @@
 //! What has keyboard focus: a Wayland surface, or an X11 window. X11
 //! windows need the X input focus too (set when they get keyboard focus,
-//! cleared when they lose it), which Smithay's `X11Surface` target does.
+//! cleared when they lose it), which Helix's window manager does.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -21,18 +21,12 @@ use smithay::reexports::wayland_server::DisplayHandle;
 use smithay::utils::{IsAlive, Logical, Point, Serial};
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::selection::data_device::WlOfferData;
-use smithay::xwayland::xwm::XwmOfferData;
-use smithay::xwayland::X11Surface;
 
 use super::Helix;
 
-// An X11Surface carries Smithay's atom table, which outgrew clippy's limit
-// with the EWMH state atoms (upstream allows it for its WindowSurface too).
-#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum KeyboardFocusTarget {
     Surface(WlSurface),
-    X11(X11Surface),
     /// A window of Helix's own X11 window manager (#191).
     XHelix(super::xwm::XWin),
 }
@@ -41,7 +35,6 @@ impl IsAlive for KeyboardFocusTarget {
     fn alive(&self) -> bool {
         match self {
             Self::Surface(s) => s.alive(),
-            Self::X11(x) => x.alive(),
             Self::XHelix(x) => x.alive(),
         }
     }
@@ -51,7 +44,6 @@ impl WaylandFocus for KeyboardFocusTarget {
     fn wl_surface(&self) -> Option<Cow<'_, WlSurface>> {
         match self {
             Self::Surface(s) => Some(Cow::Borrowed(s)),
-            Self::X11(x) => x.wl_surface().map(Cow::Owned),
             Self::XHelix(x) => x.wl_surface().map(Cow::Owned),
         }
     }
@@ -70,7 +62,6 @@ impl From<KeyboardFocusTarget> for WlSurface {
     fn from(focus: KeyboardFocusTarget) -> Self {
         match focus {
             KeyboardFocusTarget::Surface(s) => s,
-            KeyboardFocusTarget::X11(x) => x.wl_surface().expect("an X11 window in a popup grab has a surface"),
             KeyboardFocusTarget::XHelix(x) => x.wl_surface().expect("an X11 window in a popup grab has a surface"),
         }
     }
@@ -86,7 +77,6 @@ impl KeyboardTarget<Helix> for KeyboardFocusTarget {
     fn enter(&self, seat: &Seat<Helix>, data: &mut Helix, keys: Vec<KeysymHandle<'_>>, serial: Serial) {
         match self {
             Self::Surface(s) => KeyboardTarget::enter(s, seat, data, keys, serial),
-            Self::X11(x) => KeyboardTarget::enter(x, seat, data, keys, serial),
             Self::XHelix(x) => KeyboardTarget::enter(x, seat, data, keys, serial),
         }
     }
@@ -94,7 +84,6 @@ impl KeyboardTarget<Helix> for KeyboardFocusTarget {
     fn leave(&self, seat: &Seat<Helix>, data: &mut Helix, serial: Serial) {
         match self {
             Self::Surface(s) => KeyboardTarget::leave(s, seat, data, serial),
-            Self::X11(x) => KeyboardTarget::leave(x, seat, data, serial),
             Self::XHelix(x) => KeyboardTarget::leave(x, seat, data, serial),
         }
     }
@@ -102,7 +91,6 @@ impl KeyboardTarget<Helix> for KeyboardFocusTarget {
     fn key(&self, seat: &Seat<Helix>, data: &mut Helix, key: KeysymHandle<'_>, state: KeyState, serial: Serial, time: smithay::backend::input::InputTime) {
         match self {
             Self::Surface(s) => KeyboardTarget::key(s, seat, data, key, state, serial, time),
-            Self::X11(x) => KeyboardTarget::key(x, seat, data, key, state, serial, time),
             Self::XHelix(x) => KeyboardTarget::key(x, seat, data, key, state, serial, time),
         }
     }
@@ -110,7 +98,6 @@ impl KeyboardTarget<Helix> for KeyboardFocusTarget {
     fn modifiers(&self, seat: &Seat<Helix>, data: &mut Helix, modifiers: ModifiersState, serial: Serial) {
         match self {
             Self::Surface(s) => KeyboardTarget::modifiers(s, seat, data, modifiers, serial),
-            Self::X11(x) => KeyboardTarget::modifiers(x, seat, data, modifiers, serial),
             Self::XHelix(x) => KeyboardTarget::modifiers(x, seat, data, modifiers, serial),
         }
     }
@@ -119,8 +106,7 @@ impl KeyboardTarget<Helix> for KeyboardFocusTarget {
 /// What gets keyboard focus for `window`: its X11 window, or its surface.
 pub fn focus_target(window: &super::window::Window) -> Option<KeyboardFocusTarget> {
     match window.x11_surface() {
-        Some(super::window::X11Window::Smithay(x11)) => Some(KeyboardFocusTarget::X11(x11.clone())),
-        Some(super::window::X11Window::Helix(x11)) => Some(KeyboardFocusTarget::XHelix(x11.clone())),
+        Some(super::window::X11Window(x11)) => Some(KeyboardFocusTarget::XHelix(x11.clone())),
         None => window.wl_surface().map(|s| KeyboardFocusTarget::Surface(s.into_owned())),
     }
 }
@@ -135,19 +121,12 @@ impl Helix {
 
     pub fn window_for_focus(&self, focus: &KeyboardFocusTarget) -> Option<super::window::Window> {
         match focus {
-            KeyboardFocusTarget::X11(x11) => self
-                .space
-                .elements()
-                .chain(self.minimized_windows())
-                .chain(self.workspaces.parked())
-                .find(|w| w.x11_surface().is_some_and(|x| x.smithay() == Some(x11)))
-                .cloned(),
             KeyboardFocusTarget::XHelix(x11) => self
                 .space
                 .elements()
                 .chain(self.minimized_windows())
                 .chain(self.workspaces.parked())
-                .find(|w| w.x11_surface().is_some_and(|x| x.helix() == Some(x11)))
+                .find(|w| w.x11_surface().is_some_and(|x| x.helix() == x11))
                 .cloned(),
             KeyboardFocusTarget::Surface(surface) => self.window_for_surface(surface),
         }
@@ -163,13 +142,11 @@ impl Helix {
 /// What has pointer or touch focus: a Wayland surface, or an X11 window
 /// (its surface). Pointer and touch events go to the surface either way;
 /// the difference is drag and drop, where an X11 window gets XDND from
-/// Smithay's window manager instead of a Wayland offer that Xwayland
-/// would not pass on (#170).
-#[allow(clippy::large_enum_variant)]
+/// Helix's window manager instead of a Wayland offer that Xwayland would
+/// not pass on (#170).
 #[derive(Debug, Clone, PartialEq)]
 pub enum PointerFocusTarget {
     Surface(WlSurface),
-    X11(X11Surface),
     /// A window of Helix's own X11 window manager, by the surface it was
     /// found by: events go to that surface (a window shown again has a new
     /// one, and the pointer enters it anew), drags get XDND (#191).
@@ -186,7 +163,6 @@ impl PointerFocusTarget {
     pub fn into_surface(self) -> Option<WlSurface> {
         match self {
             Self::Surface(s) => Some(s),
-            Self::X11(x) => x.wl_surface(),
             Self::XHelix(_, s) => s,
         }
     }
@@ -196,7 +172,6 @@ impl IsAlive for PointerFocusTarget {
     fn alive(&self) -> bool {
         match self {
             Self::Surface(s) => s.alive(),
-            Self::X11(x) => x.alive(),
             Self::XHelix(x, s) => x.alive() && s.as_ref().is_some_and(|s| s.alive()),
         }
     }
@@ -206,7 +181,6 @@ impl WaylandFocus for PointerFocusTarget {
     fn wl_surface(&self) -> Option<Cow<'_, WlSurface>> {
         match self {
             Self::Surface(s) => Some(Cow::Borrowed(s)),
-            Self::X11(x) => x.wl_surface().map(Cow::Owned),
             Self::XHelix(_, s) => s.as_ref().map(Cow::Borrowed),
         }
     }
@@ -229,7 +203,6 @@ impl From<PointerFocusTarget> for KeyboardFocusTarget {
     fn from(focus: PointerFocusTarget) -> Self {
         match focus {
             PointerFocusTarget::Surface(s) => Self::Surface(s),
-            PointerFocusTarget::X11(x) => Self::X11(x),
             PointerFocusTarget::XHelix(x, _) => Self::XHelix(x),
         }
     }
@@ -240,7 +213,6 @@ impl From<KeyboardFocusTarget> for PointerFocusTarget {
     fn from(focus: KeyboardFocusTarget) -> Self {
         match focus {
             KeyboardFocusTarget::Surface(s) => Self::Surface(s),
-            KeyboardFocusTarget::X11(x) => Self::X11(x),
             KeyboardFocusTarget::XHelix(x) => {
                 let surface = x.wl_surface();
                 Self::XHelix(x, surface)
@@ -253,7 +225,6 @@ macro_rules! each {
     ($self:ident, $t:ident => $e:expr) => {
         match $self {
             PointerFocusTarget::Surface($t) => $e,
-            PointerFocusTarget::X11($t) => $e,
             PointerFocusTarget::XHelix(_, surface) => match surface {
                 Some($t) => $e,
                 None => Default::default(),
@@ -337,11 +308,9 @@ impl TouchTarget<Helix> for PointerFocusTarget {
     }
 }
 
-/// A drag's offer to a Wayland surface, or to an X11 window (of either
-/// window manager).
+/// A drag's offer to a Wayland surface, or to an X11 window.
 pub enum OfferTo<S: Source> {
     Wayland(WlOfferData<S>),
-    X11(XwmOfferData<S>),
     XHelix(super::xwm::XOffer),
 }
 
@@ -349,21 +318,18 @@ impl<S: Source> OfferData for OfferTo<S> {
     fn disable(&self) {
         match self {
             Self::Wayland(o) => o.disable(),
-            Self::X11(o) => o.disable(),
             Self::XHelix(o) => o.disable(),
         }
     }
     fn drop(&self) {
         match self {
             Self::Wayland(o) => o.drop(),
-            Self::X11(o) => o.drop(),
             Self::XHelix(o) => o.drop(),
         }
     }
     fn validated(&self) -> bool {
         match self {
             Self::Wayland(o) => o.validated(),
-            Self::X11(o) => o.validated(),
             Self::XHelix(o) => o.validated(),
         }
     }
@@ -391,7 +357,6 @@ impl DndFocus<Helix> for PointerFocusTarget {
         }
         match self {
             Self::Surface(s) => DndFocus::enter(s, data, dh, source, seat, location, serial).map(OfferTo::Wayland),
-            Self::X11(x) => DndFocus::enter(x, data, dh, source, seat, location, serial).map(OfferTo::X11),
             Self::XHelix(x, _) => {
                 let source: Arc<dyn Source> = source;
                 data.hxwm.as_mut()?.drag_enter(x, source, location).map(OfferTo::XHelix)
@@ -403,8 +368,6 @@ impl DndFocus<Helix> for PointerFocusTarget {
         match (self, offer) {
             (Self::Surface(s), Some(OfferTo::Wayland(o))) => DndFocus::motion(s, data, Some(o), seat, location, time),
             (Self::Surface(s), None) => DndFocus::<Helix>::motion::<S>(s, data, None, seat, location, time),
-            (Self::X11(x), Some(OfferTo::X11(o))) => DndFocus::motion(x, data, Some(o), seat, location, time),
-            (Self::X11(x), None) => DndFocus::<Helix>::motion::<S>(x, data, None, seat, location, time),
             (Self::XHelix(x, _), Some(OfferTo::XHelix(_))) => {
                 if let Some(xwm) = data.hxwm.as_mut() {
                     xwm.drag_motion(x, location, time.millis());
@@ -418,8 +381,6 @@ impl DndFocus<Helix> for PointerFocusTarget {
         match (self, offer) {
             (Self::Surface(s), Some(OfferTo::Wayland(o))) => DndFocus::leave(s, data, Some(o), seat),
             (Self::Surface(s), None) => DndFocus::<Helix>::leave::<S>(s, data, None, seat),
-            (Self::X11(x), Some(OfferTo::X11(o))) => DndFocus::leave(x, data, Some(o), seat),
-            (Self::X11(x), None) => DndFocus::<Helix>::leave::<S>(x, data, None, seat),
             (Self::XHelix(..), Some(OfferTo::XHelix(_))) => {
                 if let Some(xwm) = data.hxwm.as_mut() {
                     xwm.drag_leave();
@@ -433,8 +394,6 @@ impl DndFocus<Helix> for PointerFocusTarget {
         match (self, offer) {
             (Self::Surface(s), Some(OfferTo::Wayland(o))) => DndFocus::drop(s, data, Some(o), seat),
             (Self::Surface(s), None) => DndFocus::<Helix>::drop::<S>(s, data, None, seat),
-            (Self::X11(x), Some(OfferTo::X11(o))) => DndFocus::drop(x, data, Some(o), seat),
-            (Self::X11(x), None) => DndFocus::<Helix>::drop::<S>(x, data, None, seat),
             (Self::XHelix(..), Some(OfferTo::XHelix(_))) => {
                 if let Some(xwm) = data.hxwm.as_mut() {
                     xwm.drag_drop();
@@ -459,11 +418,10 @@ impl Helix {
             .find(|x| x.wl_surface().as_ref() == Some(&surface))
             .cloned();
         match x11 {
-            Some(super::window::X11Window::Smithay(x)) => PointerFocusTarget::X11(x),
             // With the surface it was found by: a window shown again (GTK
             // reuses one for each popup menu) has a new one, and the
             // pointer enters it anew.
-            Some(super::window::X11Window::Helix(x)) => PointerFocusTarget::XHelix(x, Some(surface)),
+            Some(super::window::X11Window(x)) => PointerFocusTarget::XHelix(x, Some(surface)),
             None => PointerFocusTarget::Surface(surface),
         }
     }

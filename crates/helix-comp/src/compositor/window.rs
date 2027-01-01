@@ -1,7 +1,6 @@
 //! Helix's window: what the space holds, an app's Wayland toplevel or an
-//! X11 window. The X11 side goes through `X11Window`, so another X11
-//! window manager can stand behind it (helixdesktop/desktop#191); today
-//! it is Smithay's `X11Surface`.
+//! X11 window of Helix's X11 window manager (`X11Window`,
+//! helixdesktop/desktop#191).
 //!
 //! Behaves as Smithay's `desktop::Window` did: equal by identity (each
 //! `Window` made is a new one, so an X11 window mapped again is a new
@@ -31,7 +30,6 @@ use smithay::wayland::dmabuf::DmabufFeedback;
 use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::shell::xdg::ToplevelSurface;
 use smithay::xwayland::xwm::{WmWindowType, X11Window as X11WindowId};
-use smithay::xwayland::X11Surface;
 use x11rb::errors::ConnectionError;
 
 static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
@@ -46,8 +44,6 @@ struct Inner {
     surface: Surface,
 }
 
-// An X11Surface carries Smithay's atom table (as in focus.rs).
-#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 enum Surface {
     Wayland(smithay::desktop::Window),
@@ -317,8 +313,7 @@ where
     fn render_elements<C: From<WaylandSurfaceRenderElement<R>>>(&self, renderer: &mut R, location: Point<i32, Physical>, scale: Scale<f64>, alpha: f32) -> Vec<C> {
         match &self.0.surface {
             Surface::Wayland(w) => AsRenderElements::<R>::render_elements(w, renderer, location, scale, alpha),
-            Surface::X11(X11Window::Smithay(s)) => AsRenderElements::<R>::render_elements(s, renderer, location, scale, alpha),
-            Surface::X11(X11Window::Helix(w)) => match w.wl_surface() {
+            Surface::X11(X11Window(w)) => match w.wl_surface() {
                 Some(surface) => smithay::backend::renderer::element::surface::render_elements_from_surface_tree(renderer, &surface, location, scale, alpha, smithay::backend::renderer::element::Kind::Unspecified),
                 None => Vec::new(),
             },
@@ -326,306 +321,216 @@ where
     }
 }
 
-/// An X11 window, as Helix uses it: Smithay's window manager's
-/// `X11Surface` (`HELIX_XWM=smithay`), or a window of Helix's own (#191).
-/// Reached as either only by the window manager glue (`xwayland.rs`) and
-/// the focus targets.
-// Smithay's X11Surface carries its atom table (as in focus.rs).
-#[allow(clippy::large_enum_variant)]
+/// An X11 window, as Helix uses it: a window of Helix's X11 window
+/// manager (#191). Reached as one by the window manager glue
+/// (`xwayland.rs`) and the focus targets.
 #[derive(Debug, Clone, PartialEq)]
-pub enum X11Window {
-    Smithay(X11Surface),
-    Helix(super::xwm::XWin),
-}
-
-macro_rules! either {
-    ($self:ident, $x:ident => $e:expr) => {
-        match $self {
-            X11Window::Smithay($x) => $e,
-            X11Window::Helix($x) => $e,
-        }
-    };
-}
+pub struct X11Window(pub super::xwm::XWin);
 
 impl X11Window {
-    pub fn new(surface: X11Surface) -> Self {
-        Self::Smithay(surface)
-    }
-
-    /// Smithay's surface, for its window manager's glue.
-    pub fn smithay(&self) -> Option<&X11Surface> {
-        match self {
-            Self::Smithay(s) => Some(s),
-            Self::Helix(_) => None,
-        }
-    }
-
     /// Helix's window, for its window manager's glue.
-    pub fn helix(&self) -> Option<&super::xwm::XWin> {
-        match self {
-            Self::Smithay(_) => None,
-            Self::Helix(w) => Some(w),
-        }
+    pub fn helix(&self) -> &super::xwm::XWin {
+        &self.0
     }
 
     /// The X window.
     pub fn window_id(&self) -> X11WindowId {
-        either!(self, x => x.window_id())
+        self.0.window_id()
     }
 
     /// The Wayland surface Xwayland shows it in, once paired.
     pub fn wl_surface(&self) -> Option<WlSurface> {
-        either!(self, x => x.wl_surface())
+        self.0.wl_surface()
     }
 
     pub fn alive(&self) -> bool {
-        either!(self, x => x.alive())
+        self.0.alive()
     }
 
     pub fn is_override_redirect(&self) -> bool {
-        either!(self, x => x.is_override_redirect())
+        self.0.is_override_redirect()
     }
 
     pub fn title(&self) -> String {
-        either!(self, x => x.title())
+        self.0.title()
     }
 
     pub fn class(&self) -> String {
-        either!(self, x => x.class())
+        self.0.class()
     }
 
     pub fn instance(&self) -> String {
-        either!(self, x => x.instance())
+        self.0.instance()
     }
 
     /// `_NET_WM_PID`.
     pub fn pid(&self) -> Option<u32> {
-        either!(self, x => x.pid())
+        self.0.pid()
     }
 
     pub fn window_type(&self) -> Option<WmWindowType> {
-        either!(self, x => x.window_type())
+        self.0.window_type()
     }
 
     /// The window it is transient for (`WM_TRANSIENT_FOR`).
     pub fn transient_for(&self) -> Option<X11WindowId> {
-        match self {
-            Self::Smithay(s) => s.is_transient_for(),
-            Self::Helix(w) => w.transient_for(),
-        }
+        self.0.transient_for()
     }
 
     pub fn min_size(&self) -> Option<Size<i32, Logical>> {
-        either!(self, x => x.min_size())
+        self.0.min_size()
     }
 
     pub fn max_size(&self) -> Option<Size<i32, Logical>> {
-        either!(self, x => x.max_size())
+        self.0.max_size()
     }
 
     /// Whether the user chose where it goes (`WM_NORMAL_HINTS`
     /// `USPosition`, e.g. `-geometry`): its first position is kept.
     pub fn user_position(&self) -> bool {
-        match self {
-            Self::Smithay(s) => s.size_hints().is_some_and(|h| matches!(h.position, Some((x11rb::properties::WmSizeHintsSpecification::UserSpecified, _, _)))),
-            Self::Helix(w) => w.user_position(),
-        }
+        self.0.user_position()
     }
 
     /// The monitors its full screen spans (`_NET_WM_FULLSCREEN_MONITORS`:
-    /// top, bottom, left, right), as they were when it named them. Only
-    /// Helix's window manager takes them.
+    /// top, bottom, left, right), as they were when it named them.
     pub fn fullscreen_monitors(&self) -> Option<[Rectangle<i32, Logical>; 4]> {
-        match self {
-            Self::Smithay(_) => None,
-            Self::Helix(w) => w.fullscreen_monitors(),
-        }
+        self.0.fullscreen_monitors()
     }
 
     /// Whether it decorates itself: `_MOTIF_WM_HINTS` asks for no
     /// decorations, so Helix draws no title bar for it.
     pub fn is_decorated(&self) -> bool {
-        either!(self, x => x.is_decorated())
+        self.0.is_decorated()
     }
 
     pub fn is_modal(&self) -> bool {
-        either!(self, x => x.is_modal())
+        self.0.is_modal()
     }
 
     pub fn is_above(&self) -> bool {
-        either!(self, x => x.is_above())
+        self.0.is_above()
     }
 
     pub fn is_skip_taskbar(&self) -> bool {
-        either!(self, x => x.is_skip_taskbar())
+        self.0.is_skip_taskbar()
     }
 
     pub fn is_fullscreen(&self) -> bool {
-        either!(self, x => x.is_fullscreen())
+        self.0.is_fullscreen()
     }
 
     pub fn is_maximized(&self) -> bool {
-        either!(self, x => x.is_maximized())
+        self.0.is_maximized()
     }
 
     pub fn is_activated(&self) -> bool {
-        either!(self, x => x.is_activated())
+        self.0.is_activated()
     }
 
     /// Whether its `WM_HINTS` urgency flag is set.
     pub fn is_urgent(&self) -> bool {
-        match self {
-            Self::Smithay(s) => s.hints().is_some_and(|h| h.urgent),
-            Self::Helix(w) => w.hints().urgent,
-        }
+        self.0.hints().urgent
     }
 
     /// The shadow the app draws around itself (`_GTK_FRAME_EXTENTS`):
     /// left, right, top, bottom, in logical pixels.
     pub fn shadow(&self) -> [i32; 4] {
-        match self {
-            Self::Smithay(s) => {
-                let e = s.frame_extents();
-                [e.left, e.right, e.top, e.bottom]
-            }
-            Self::Helix(w) => w.shadow(),
-        }
+        self.0.shadow()
     }
 
     /// Whether its `WM_HINTS` asks to start iconic (minimized; ICCCM
     /// 4.1.2.4, XCOM 2).
     pub fn starts_iconic(&self) -> bool {
-        match self {
-            Self::Smithay(s) => s.hints().is_some_and(|h| matches!(h.initial_state, Some(x11rb::properties::WmHintsState::Iconic))),
-            Self::Helix(w) => w.hints().iconic,
-        }
+        self.0.hints().iconic
     }
 
     /// The workspace it asked to start on (`_NET_WM_DESKTOP` before it was
-    /// mapped; `u32::MAX`: all of them; #279). Helix's window manager
-    /// only: Smithay's doesn't read it.
+    /// mapped; `u32::MAX`: all of them; #279).
     pub fn initial_desktop(&self) -> Option<u32> {
-        match self {
-            Self::Smithay(_) => None,
-            Self::Helix(w) => w.initial_desktop(),
-        }
+        self.0.initial_desktop()
     }
 
     /// The rectangle last given to it.
     pub fn last_configure(&self) -> Rectangle<i32, Logical> {
-        either!(self, x => x.last_configure())
+        self.0.last_configure()
     }
 
     /// The size it was last asked to have, without its shadow: what it
-    /// will look like once it has drawn. With Smithay's window manager the
-    /// surface (and so `geometry`) keeps the old size until the app draws,
-    /// which can be after the next request when its commits are held for
-    /// a sync request (#212).
+    /// will look like once it has drawn (#212).
     pub fn requested_size(&self) -> Size<i32, Logical> {
-        let size = match self {
-            Self::Smithay(s) => s.requested_configure().size,
-            Self::Helix(w) => w.last_configure().size,
-        };
+        let size = self.0.last_configure().size;
         let [l, r, t, b] = self.shadow();
         Size::from(((size.w - l - r).max(1), (size.h - t - b).max(1)))
     }
 
     /// Moves and resizes it.
-    pub fn configure(&self, rect: impl Into<Option<Rectangle<i32, Logical>>>) -> Result<(), smithay::xwayland::xwm::X11SurfaceError> {
-        match self {
-            // Resizes go through _NET_WM_SYNC_REQUEST for apps that take
-            // part (Smithay falls back to a plain configure otherwise);
-            // one that doesn't answer in time doesn't hold them up.
-            Self::Smithay(s) => match rect.into() {
-                Some(rect) if !s.is_override_redirect() => s.configure_with_sync(rect, Some(std::time::Duration::from_millis(200))),
-                rect => s.configure(rect),
-            },
-            Self::Helix(w) => w.configure(rect.into()).map_err(Into::into),
-        }
+    pub fn configure(&self, rect: impl Into<Option<Rectangle<i32, Logical>>>) -> Result<(), ConnectionError> {
+        self.0.configure(rect.into())
     }
 
     pub fn set_activated(&self, activated: bool) -> Result<(), ConnectionError> {
-        either!(self, x => x.set_activated(activated))
+        self.0.set_activated(activated)
     }
 
     pub fn set_fullscreen(&self, fullscreen: bool) -> Result<(), ConnectionError> {
-        either!(self, x => x.set_fullscreen(fullscreen))?;
+        self.0.set_fullscreen(fullscreen)?;
         // No title bar while full screen (`_NET_FRAME_EXTENTS`, #227).
         self.set_frame_extents(super::frames::x11_frame_top(self));
         Ok(())
     }
 
     pub fn set_maximized(&self, maximized: bool) -> Result<(), ConnectionError> {
-        either!(self, x => x.set_maximized(maximized))
+        self.0.set_maximized(maximized)
     }
 
     pub fn set_above(&self, above: bool) -> Result<(), ConnectionError> {
-        either!(self, x => x.set_above(above))
+        self.0.set_above(above)
     }
 
     pub fn set_modal(&self, modal: bool) -> Result<(), ConnectionError> {
-        either!(self, x => x.set_modal(modal))
+        self.0.set_modal(modal)
     }
 
     /// Tells it it is minimized or shown again: `WM_STATE` Iconic or
     /// Normal, and `_NET_WM_STATE_HIDDEN` (ICCCM 4.1.4, EWMH). Wine and
     /// Proton games wait for it to draw again after a restore (#194).
     pub fn set_hidden(&self, hidden: bool) -> Result<(), ConnectionError> {
-        either!(self, x => x.set_hidden(hidden))
+        self.0.set_hidden(hidden)
     }
 
     /// Asks it to close (`WM_DELETE_WINDOW`, or destroys it).
     pub fn close(&self) -> Result<(), ConnectionError> {
-        either!(self, x => x.close())
+        self.0.close()
     }
 
     /// Says how tall the title bar Helix draws above it is
-    /// (`_NET_FRAME_EXTENTS`; Helix's window manager only).
+    /// (`_NET_FRAME_EXTENTS`).
     pub fn set_frame_extents(&self, top: i32) {
-        if let Self::Helix(w) = self {
-            let _ = w.set_frame_extents(top);
-        }
+        let _ = self.0.set_frame_extents(top);
     }
 
     fn bbox(&self) -> Rectangle<i32, Logical> {
-        either!(self, x => x.bbox())
+        self.0.bbox()
     }
 
     fn space_geometry(&self) -> Rectangle<i32, Logical> {
-        match self {
-            Self::Smithay(s) => SpaceElement::geometry(s),
-            Self::Helix(w) => w.geometry(),
-        }
+        self.0.geometry()
     }
 
     fn surface_under(&self, point: Point<f64, Logical>, surface_type: WindowSurfaceType) -> Option<(WlSurface, Point<i32, Logical>)> {
-        match self {
-            Self::Smithay(s) => s.surface_under(point, (0, 0), surface_type),
-            Self::Helix(w) => {
-                let surface = w.wl_surface()?;
-                smithay::desktop::utils::under_from_surface_tree(&surface, point, (0, 0), surface_type)
-            }
-        }
+        let surface = self.0.wl_surface()?;
+        smithay::desktop::utils::under_from_surface_tree(&surface, point, (0, 0), surface_type)
     }
 
     fn output_enter(&self, output: &Output, overlap: Rectangle<i32, Logical>) {
-        match self {
-            Self::Smithay(s) => SpaceElement::output_enter(s, output, overlap),
-            Self::Helix(w) => w.output_enter(output, overlap),
-        }
+        self.0.output_enter(output, overlap)
     }
 
     fn output_leave(&self, output: &Output) {
-        match self {
-            Self::Smithay(s) => SpaceElement::output_leave(s, output),
-            Self::Helix(w) => w.output_leave(output),
-        }
+        self.0.output_leave(output)
     }
 
     fn refresh(&self) {
-        match self {
-            Self::Smithay(s) => SpaceElement::refresh(s),
-            Self::Helix(w) => w.refresh(),
-        }
+        self.0.refresh()
     }
 }

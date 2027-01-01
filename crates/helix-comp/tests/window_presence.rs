@@ -1,6 +1,5 @@
 //! Where a window is: shown, minimized or on another workspace, and only
-//! one of them (#240). With X11 windows, under either window manager
-//! (`HELIX_XWM`); the shell is the test (the window list), whose actions
+//! one of them (#240). With X11 windows; the shell is the test (the window list), whose actions
 //! reach the compositor in order on one connection.
 
 mod common;

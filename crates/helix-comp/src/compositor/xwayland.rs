@@ -1,14 +1,12 @@
 //! Xwayland: runs X11 apps as clients of Helix.
 //!
 //! The compositor starts an Xwayland server and acts as its X11 window
-//! manager: Helix's own (`xwm`), or Smithay's `X11Wm` with
-//! `HELIX_XWM=smithay`. X11 windows join the same space as Wayland
+//! manager (Helix's own, `xwm`; #191). X11 windows join the same space as Wayland
 //! windows and share focus, stacking, move/resize, maximize/fullscreen and
 //! the clipboard. Integration follows Smithay's `anvil` example (MIT).
 //!
-//! The window manager is Helix's own unless `HELIX_XWM=smithay`. If the
-//! one chosen fails to start, Xwayland is started again on the same
-//! display with the other, for the rest of the session (#270).
+//! If the window manager fails to start, the session goes on without X11
+//! apps (#270).
 
 use std::os::fd::OwnedFd;
 use std::process::Stdio;
@@ -27,9 +25,7 @@ use smithay::wayland::selection::primary_selection::{
     set_primary_selection,
 };
 use smithay::wayland::selection::SelectionTarget;
-use smithay::wayland::xwayland_shell::{XWaylandShellHandler, XWaylandShellState};
-use smithay::xwayland::xwm::{Reorder, ResizeEdge as X11ResizeEdge, XwmId};
-use smithay::xwayland::{X11Surface, X11Wm, XWayland, XWaylandEvent, XwmHandler};
+use smithay::xwayland::{XWayland, XWaylandEvent};
 
 use super::grabs::{Edges, MoveGrab, ResizeGrab, ResizeTracking, TouchMoveGrab, TouchResizeGrab};
 use super::Helix;
@@ -57,9 +53,6 @@ pub fn x11_kind(surface: &X11Window) -> X11Kind {
     }
 }
 
-/// What runs once Xwayland is up (its display number) or has failed.
-type XwaylandReady = Box<dyn FnOnce(&mut Helix, Option<u32>)>;
-
 /// How many times a minute Xwayland is started again after it went away.
 const XWAYLAND_RESTARTS: usize = 3;
 
@@ -76,7 +69,7 @@ impl Helix {
         if self.x11_cursor.as_ref() == Some(&key) {
             return;
         }
-        if self.xwm.is_none() && self.hxwm.is_none() {
+        if self.hxwm.is_none() {
             return;
         }
         let frame = self.cursors.frame(smithay::input::pointer::CursorIcon::Default, f64::from(scale));
@@ -94,11 +87,8 @@ impl Helix {
             })
             .collect();
         let hotspot = (frame.hotspot.0.max(0) as u16, frame.hotspot.1.max(0) as u16);
-        let set = match (self.xwm.as_mut(), self.hxwm.as_ref()) {
-            (Some(wm), _) => wm.set_cursor(&pixels, Size::from((*w as u16, *h as u16)), hotspot.into()).map_err(|e| e.to_string()),
-            (None, Some(wm)) => wm.set_cursor(&pixels, (*w as u16, *h as u16), hotspot).map_err(|e| e.to_string()),
-            (None, None) => return,
-        };
+        let Some(wm) = self.hxwm.as_ref() else { return };
+        let set = wm.set_cursor(&pixels, (*w as u16, *h as u16), hotspot).map_err(|e| e.to_string());
         match set {
             Ok(()) => {
                 tracing::debug!(width = w, height = h, scale, "X11 cursor");
@@ -215,37 +205,7 @@ impl Helix {
                     if let Some(dir) = wrapper_dir() {
                         let _ = std::fs::remove_dir_all(dir);
                     }
-                    let started = if super::xwm::helix_selected() {
-                        state.start_helix_xwm(x11_socket, client.clone())
-                    } else {
-                        let started = if super::xwm::start_fails_for_test() {
-                            drop(x11_socket);
-                            Err("HELIX_XWM_FAIL_START=1 (fault injected for a test)".into())
-                        } else {
-                            X11Wm::start_wm(state.loop_handle.clone(), &state.display_handle.clone(), x11_socket, client.clone())
-                        };
-                        match started {
-                            Ok(wm) => {
-                                state.xwm = Some(wm);
-                                Ok(())
-                            }
-                            Err(err) => Err(err.to_string()),
-                        }
-                    };
-                    match started {
-                        Err(err) if super::xwm::fall_back() => {
-                            // The other window manager needs an Xwayland of
-                            // its own (this one gave its window manager
-                            // connection to the one that failed), on the
-                            // same display.
-                            let failed = if super::xwm::helix_selected() { "Smithay's X11 window manager" } else { "Helix's X11 window manager" };
-                            let fallback = super::xwm::selected_name();
-                            tracing::error!(%err, display = display_number, failed, "{failed} failed to start; falling back to {fallback} for this session, on the same display");
-                            if let Some(ready) = ready.take() {
-                                state.restart_xwayland_for_fallback(display_number, ready);
-                            }
-                            return;
-                        }
+                    match state.start_helix_xwm(x11_socket, client.clone()) {
                         Ok(()) => {
                             state.xdisplay = Some(display_number);
                             state.xwayland_client = Some(client.clone());
@@ -259,11 +219,13 @@ impl Helix {
                                     state.x11_offer_selection(selection, Some(types));
                                 }
                             }
-                            tracing::info!(display = display_number, xwm = super::xwm::selected_name(), "Xwayland ready");
+                            tracing::info!(display = display_number, "Xwayland ready");
                             Some(display_number)
                         }
                         Err(err) => {
-                            tracing::error!(%err, xwm = super::xwm::selected_name(), "cannot manage Xwayland windows; X11 apps will not run");
+                            // No other window manager to try (#270): the
+                            // session goes on with Wayland apps only.
+                            tracing::error!(%err, "cannot manage Xwayland windows; X11 apps will not run");
                             None
                         }
                     }
@@ -281,43 +243,6 @@ impl Helix {
             Ok(token) => self.xwayland_source = Some(token),
             Err(err) => tracing::warn!(%err, "cannot watch Xwayland"),
         }
-    }
-
-    /// The window manager chosen failed to start on display `number`, and
-    /// the other is to take over (#270): Xwayland, which gave its window
-    /// manager connection to the one that failed, is stopped and started
-    /// again on the same display, which is kept meanwhile (DISPLAY, the
-    /// session's and its apps', stays right; no other X server takes it).
-    /// `ready` runs once that one is up, or has failed.
-    fn restart_xwayland_for_fallback(&mut self, number: u32, ready: impl FnOnce(&mut Helix, Option<u32>) + 'static) {
-        // What the one that failed left behind.
-        self.xwm = None;
-        self.hxwm = None;
-        for token in [self.hxwm_source.take(), self.hxwm_replies.take()].into_iter().flatten() {
-            self.loop_handle.remove(token);
-        }
-        self.x_drag_tx = None;
-        // Not from inside the Xwayland source's own callback.
-        self.loop_handle.insert_idle(move |state| {
-            // Dropping it stops Xwayland and gives the display back...
-            if let Some(token) = state.xwayland_source.take() {
-                state.loop_handle.remove(token);
-            }
-            // ...kept at once, and let go just before Xwayland takes it
-            // again (`start_xwayland`).
-            state.xwayland_reserved = DisplayReservation::take(number);
-            helix_comp::xauth::set_current(None);
-            // Boxed: `start_xwayland` is generic over `ready`, and calls this.
-            let ready: XwaylandReady = Box::new(move |state, started| {
-                match started {
-                    Some(n) if n == number => tracing::info!(display = n, xwm = super::xwm::selected_name(), "Xwayland started again with the other X11 window manager"),
-                    Some(n) => tracing::warn!(display = n, before = number, "Xwayland started again on another display"),
-                    None => {}
-                }
-                ready(state, started);
-            });
-            state.start_xwayland(Some(number), ready);
-        });
     }
 
     /// Helix's own window manager (#191) on the connection Xwayland gave
@@ -415,7 +340,6 @@ impl Helix {
         for window in &windows {
             self.forget_window(window);
         }
-        self.xwm = None;
         if let Some(xwm) = self.hxwm.as_mut() {
             xwm.xwayland_gone();
         }
@@ -483,11 +407,7 @@ impl Helix {
             .cloned()
     }
 
-    fn smithay_window(&self, surface: &X11Surface) -> Option<Window> {
-        self.x11_window(&X11Window::Smithay(surface.clone()))
-    }
-
-    // ----- What either X11 window manager asks of Helix ------------------
+    // ----- What the X11 window manager asks of Helix ---------------------
 
     /// A client wants its window shown: placed and focused as an app
     /// window, or shown where it asked (splash screens, notifications).
@@ -567,14 +487,6 @@ impl Helix {
             self.forget_window(&window);
             return;
         }
-        // Smithay's window manager has it hidden but hasn't said so in
-        // `_NET_WM_STATE` (it writes that only on a change; maximized or
-        // full screen it did).
-        if let (true, X11Window::Smithay(s), Some(ping)) = (start.minimized, &x11, self.x11ping.as_ref()) {
-            if !self.restore.iter().any(|(w, _, _)| *w == window) {
-                ping.add_hidden_state(s.window_id());
-            }
-        }
         // Mapped on top of the X stack: stacked as Helix shows it (one
         // that starts hidden goes to the bottom).
         self.sync_x11_stack();
@@ -631,12 +543,9 @@ impl Helix {
     /// Maps a managed X11 window on the X server (`WM_STATE` Normal, or
     /// Iconic once it is hidden; the client lists); false if it can't be.
     fn x11_show(&mut self, x11: &X11Window) -> bool {
-        let mapped = match x11 {
-            X11Window::Smithay(s) => s.set_mapped(true).map_err(|e| e.to_string()),
-            X11Window::Helix(w) => match self.hxwm.as_mut() {
-                Some(xwm) => xwm.set_mapped(w, true).map_err(|e| e.to_string()),
-                None => Err("no window manager".into()),
-            },
+        let mapped = match self.hxwm.as_mut() {
+            Some(xwm) => xwm.set_mapped(x11.helix(), true).map_err(|e| e.to_string()),
+            None => Err("no window manager".to_owned()),
         };
         if let Err(err) = &mapped {
             tracing::warn!(%err, "cannot map X11 window");
@@ -654,11 +563,6 @@ impl Helix {
     fn x11_unmapped(&mut self, x11: X11Window) {
         if let Some(window) = self.x11_window(&x11) {
             self.forget_window(&window);
-        }
-        if let X11Window::Smithay(s) = &x11 {
-            if !s.is_override_redirect() {
-                let _ = s.set_mapped(false);
-            }
         }
     }
 
@@ -908,10 +812,7 @@ impl Helix {
         if x11.is_override_redirect() || !x11.is_activated() || self.lock.locked {
             return;
         }
-        let target = match x11 {
-            X11Window::Smithay(s) => super::focus::KeyboardFocusTarget::X11(s),
-            X11Window::Helix(w) => super::focus::KeyboardFocusTarget::XHelix(w),
-        };
+        let target = super::focus::KeyboardFocusTarget::XHelix(x11.0);
         let keyboard = self.seat.get_keyboard().unwrap();
         let focus = keyboard.current_focus();
         if focus.is_some() && focus.as_ref() != Some(&target) {
@@ -921,22 +822,16 @@ impl Helix {
         // mapped it (fullscreen or maximized before being shown) didn't
         // get the X focus either: SetInputFocus fails on an unmapped
         // window. Enter it again now, with its surface.
-        match &target {
-            // Helix's: its enter gives the X focus and enters the surface,
-            // without leaving it first (a leave for a surface that never
-            // got an enter, and the X focus via PointerRoot meanwhile).
-            super::focus::KeyboardFocusTarget::XHelix(_) if focus.is_some() => {
-                let seat = self.seat.clone();
-                KeyboardTarget::enter(&target, &seat, self, Vec::new(), SERIAL_COUNTER.next_serial());
-                KeyboardTarget::modifiers(&target, &seat, self, keyboard.modifier_state(), SERIAL_COUNTER.next_serial());
-            }
-            // Smithay's entered the surface on its own once it had one;
-            // focus again for the X focus (the app sees one FocusIn: it
-            // never had the X focus before).
-            _ => {
-                keyboard.set_focus(self, Option::<super::focus::KeyboardFocusTarget>::None, SERIAL_COUNTER.next_serial());
-                keyboard.set_focus(self, Some(target), SERIAL_COUNTER.next_serial());
-            }
+        if focus.is_some() {
+            // Its enter gives the X focus and enters the surface, without
+            // leaving it first (a leave for a surface that never got an
+            // enter, and the X focus via PointerRoot meanwhile).
+            let seat = self.seat.clone();
+            KeyboardTarget::enter(&target, &seat, self, Vec::new(), SERIAL_COUNTER.next_serial());
+            KeyboardTarget::modifiers(&target, &seat, self, keyboard.modifier_state(), SERIAL_COUNTER.next_serial());
+        } else {
+            keyboard.set_focus(self, Option::<super::focus::KeyboardFocusTarget>::None, SERIAL_COUNTER.next_serial());
+            keyboard.set_focus(self, Some(target), SERIAL_COUNTER.next_serial());
         }
     }
 
@@ -1030,15 +925,6 @@ impl Helix {
     /// X11 apps are offered it, by whichever window manager runs.
     pub(super) fn x11_offer_selection(&mut self, selection: SelectionTarget, types: Option<Vec<String>>) {
         self.x11_offered[offered_index(selection)] = types.clone();
-        if let Some(xwm) = self.xwm.as_mut() {
-            if let Err(err) = xwm.new_selection(selection, types.clone()) {
-                tracing::warn!(?err, ?selection, "cannot offer the selection to X11");
-            }
-            // Smithay leaves taking the selection unsent until it next
-            // flushes (its next X event): an empty restack flushes now, so
-            // X11 apps paste the copy at once (#284).
-            let _ = xwm.update_stacking_order_downwards(std::iter::empty::<&X11Surface>());
-        }
         if let Some(xwm) = self.hxwm.as_mut() {
             xwm.set_selection(selection, types);
         }
@@ -1046,12 +932,6 @@ impl Helix {
 
     /// A Wayland app pastes the selection an X11 app owns.
     pub(super) fn x11_paste_selection(&mut self, selection: SelectionTarget, mime_type: String, fd: OwnedFd) {
-        if let Some(xwm) = self.xwm.as_mut() {
-            if let Err(err) = xwm.send_selection(selection, mime_type, fd) {
-                tracing::warn!(?err, "cannot transfer selection from X11");
-            }
-            return;
-        }
         if let Some(xwm) = self.hxwm.as_mut() {
             let actions = xwm.receive_selection(selection, &mime_type, fd);
             for action in actions {
@@ -1061,7 +941,7 @@ impl Helix {
         }
     }
 
-    // ----- Helix's own window manager (the default, #191) --------------------
+    // ----- Helix's X11 window manager (#191) -------------------------------
 
     /// Run what Helix's window manager has waiting: X events, turned into
     /// what they ask of Helix.
@@ -1137,7 +1017,7 @@ impl Helix {
 
     pub(super) fn helix_xwm_action(&mut self, action: super::xwm::Action) {
         use super::xwm::Action as A;
-        let x = X11Window::Helix;
+        let x = X11Window;
         match action {
             A::MapRequest(w) => self.x11_map_request(x(w)),
             A::MappedOverride(w) => self.x11_mapped_override(x(w)),
@@ -1310,178 +1190,6 @@ impl Helix {
         if inserted.is_err() {
             self.hxwm_selection_timer = false;
         }
-    }
-}
-
-impl XWaylandShellHandler for Helix {
-    fn xwayland_shell_state(&mut self) -> &mut XWaylandShellState {
-        &mut self.xwayland_shell_state
-    }
-
-    fn surface_associated(&mut self, _xwm: XwmId, _wl_surface: smithay::reexports::wayland_server::protocol::wl_surface::WlSurface, surface: X11Surface) {
-        self.x11_associated(X11Window::Smithay(surface));
-    }
-}
-
-fn edges(edge: X11ResizeEdge) -> Edges {
-    use X11ResizeEdge::*;
-    // xdg_toplevel resize edge bits: top 1, bottom 2, left 4, right 8.
-    let bits = match edge {
-        Top => 1,
-        Bottom => 2,
-        Left => 4,
-        TopLeft => 5,
-        BottomLeft => 6,
-        Right => 8,
-        TopRight => 9,
-        BottomRight => 10,
-    };
-    Edges::from_bits(bits)
-}
-
-impl XwmHandler for Helix {
-    fn xwm_state(&mut self, _xwm: XwmId) -> &mut X11Wm {
-        self.xwm.as_mut().expect("X11 WM events only arrive while it runs")
-    }
-
-    fn new_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
-
-    fn property_notify(&mut self, _xwm: XwmId, window: X11Surface, property: smithay::xwayland::xwm::WmWindowProperty) {
-        if matches!(property, smithay::xwayland::xwm::WmWindowProperty::Hints) {
-            self.x11_hints_changed(&X11Window::new(window));
-        }
-    }
-    fn new_override_redirect_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
-
-    fn map_window_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        self.x11_map_request(X11Window::Smithay(surface));
-    }
-
-    fn mapped_override_redirect_window(&mut self, _xwm: XwmId, surface: X11Surface) {
-        self.x11_mapped_override(X11Window::Smithay(surface));
-    }
-
-    fn unmapped_window(&mut self, _xwm: XwmId, surface: X11Surface) {
-        self.x11_unmapped(X11Window::Smithay(surface));
-    }
-
-    fn destroyed_window(&mut self, _xwm: XwmId, surface: X11Surface) {
-        self.x11_destroyed(X11Window::Smithay(surface));
-    }
-
-    fn configure_request(
-        &mut self,
-        _xwm: XwmId,
-        surface: X11Surface,
-        x: Option<i32>,
-        y: Option<i32>,
-        w: Option<u32>,
-        h: Option<u32>,
-        _reorder: Option<Reorder>,
-    ) {
-        self.x11_configure_request(X11Window::Smithay(surface), x, y, w.map(|w| w as i32), h.map(|h| h as i32));
-    }
-
-    fn configure_notify(
-        &mut self,
-        _xwm: XwmId,
-        surface: X11Surface,
-        geometry: Rectangle<i32, Logical>,
-        _above: Option<u32>,
-    ) {
-        tracing::debug!(?geometry, or = surface.is_override_redirect(), "X11 configure notify");
-        if surface.is_override_redirect() {
-            self.x11_override_configured(X11Window::Smithay(surface), geometry);
-        }
-    }
-
-    fn maximize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.smithay_window(&surface) {
-            self.maximize(&window);
-        }
-    }
-
-    fn unmaximize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.smithay_window(&surface) {
-            self.restore_window(&window);
-        }
-    }
-
-    fn fullscreen_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.smithay_window(&surface) {
-            self.fullscreen(&window, None);
-        }
-    }
-
-    fn unfullscreen_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.smithay_window(&surface) {
-            self.leave_fullscreen(&window);
-        }
-    }
-
-    fn above_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.smithay_window(&surface) {
-            self.set_above(&window, true);
-        }
-    }
-
-    fn unabove_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.smithay_window(&surface) {
-            self.set_above(&window, false);
-        }
-    }
-
-    fn modal_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        self.x11_modal(X11Window::Smithay(surface), true);
-    }
-
-    fn unmodal_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        self.x11_modal(X11Window::Smithay(surface), false);
-    }
-
-    fn minimize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
-        if let Some(window) = self.smithay_window(&surface) {
-            self.minimize(&window);
-        }
-    }
-
-    fn active_window_request(&mut self, _xwm: XwmId, surface: X11Surface, source: u32, _timestamp: u32, currently_active: Option<X11Surface>) {
-        self.x11_activate(X11Window::Smithay(surface), source, currently_active.map(X11Window::Smithay));
-    }
-
-    fn move_request(&mut self, _xwm: XwmId, surface: X11Surface, _button: u32) {
-        self.x11_move(X11Window::Smithay(surface));
-    }
-
-    fn resize_request(&mut self, _xwm: XwmId, surface: X11Surface, _button: u32, edge: X11ResizeEdge) {
-        self.x11_resize(X11Window::Smithay(surface), edges(edge));
-    }
-
-    // ----- Clipboard and primary selection between X11 and Wayland -------
-
-    fn allow_selection_access(&mut self, _xwm: XwmId, _selection: SelectionTarget) -> bool {
-        // Any X11 client, whatever has focus, as in GNOME (Mutter serves
-        // every request): X11 clients can already read one another's
-        // input and windows, so a focus rule protected little and broke
-        // xclip/xsel run from Wayland terminals and X11 clipboard
-        // managers (#172).
-        true
-    }
-
-    fn send_selection(&mut self, _xwm: XwmId, selection: SelectionTarget, mime_type: String, fd: OwnedFd) {
-        self.x11_serve_selection(selection, mime_type, fd);
-    }
-
-    fn new_selection(&mut self, _xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
-        self.x11_new_selection(selection, mime_types);
-    }
-
-    fn disconnected(&mut self, _xwm: XwmId) {
-        self.xwayland_gone();
-    }
-
-    fn cleared_selection(&mut self, _xwm: XwmId, selection: SelectionTarget) {
-        self.x11_selection_cleared(selection);
     }
 }
 

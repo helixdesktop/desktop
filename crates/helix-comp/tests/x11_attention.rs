@@ -3,7 +3,7 @@
 //! `WM_HINTS` urgency hint (xterm's `bellIsUrgent`, IRC and chat clients,
 //! Thunderbird) and `_NET_WM_STATE_DEMANDS_ATTENTION` (Firefox, Qt,
 //! Java) mark a window in the shell until it gets focus or asks no more.
-//! Under either window manager (`HELIX_XWM`); the shell is the test.
+//! The shell is the test.
 
 mod common;
 

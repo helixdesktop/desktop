@@ -10,7 +10,6 @@ use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER};
 use smithay::wayland::seat::WaylandFocus;
 
 use super::Helix;
-use smithay::xwayland::X11Surface;
 
 /// Configuring a toplevel only once it has made its initial commit.
 ///
@@ -291,18 +290,8 @@ impl Helix {
 
     /// Raise `window` on the X server too, if it is an X11 window.
     fn raise_on_x(&mut self, window: &Window) {
-        match window.x11_surface() {
-            Some(super::window::X11Window::Smithay(s)) => {
-                if let Some(xwm) = self.xwm.as_mut() {
-                    let _ = xwm.raise_window(s);
-                }
-            }
-            Some(super::window::X11Window::Helix(w)) => {
-                if let Some(xwm) = self.hxwm.as_mut() {
-                    let _ = xwm.raise(w);
-                }
-            }
-            None => {}
+        if let (Some(x11), Some(xwm)) = (window.x11_surface(), self.hxwm.as_mut()) {
+            let _ = xwm.raise(x11.helix());
         }
     }
 
@@ -752,11 +741,7 @@ impl Helix {
             .filter(|w| !is_override_redirect(w) && w.x11_surface().is_some())
             .cloned()
             .collect();
-        let smithay: Vec<X11Surface> = order.iter().filter_map(|w| w.x11_surface()?.smithay().cloned()).collect();
-        if let (Some(xwm), false) = (self.xwm.as_mut(), smithay.is_empty()) {
-            let _ = xwm.update_stacking_order_downwards(smithay.iter());
-        }
-        let helix: Vec<_> = order.iter().filter_map(|w| Some(w.x11_surface()?.helix()?.window_id())).collect();
+        let helix: Vec<_> = order.iter().filter_map(|w| Some(w.x11_surface()?.window_id())).collect();
         if let (Some(xwm), false) = (self.hxwm.as_mut(), helix.is_empty()) {
             let _ = xwm.restack(&helix);
         }

@@ -1,6 +1,4 @@
-//! Helix's own X11 window manager for Xwayland (helixdesktop/desktop#191),
-//! the default; `HELIX_XWM=smithay` runs Smithay's instead (until it is
-//! removed).
+//! Helix's X11 window manager for Xwayland (helixdesktop/desktop#191).
 //!
 //! Written from ICCCM, EWMH and Xwayland's `xwayland_shell_v1` serial
 //! association. It does not reparent: client windows stay children of the
@@ -52,7 +50,6 @@ pub use atoms::Atoms;
 pub use dnd::{DragCmd, XOffer, XSource};
 pub use window::XWin;
 
-/// Which X11 window manager runs: Helix's (the default) or Smithay's.
 /// Replies to requests the window manager sent, waited for on their own
 /// thread: `replies[i]` for the `i`-th request of a [`Xwm::after`] (`None`
 /// for an error, or when Xwayland went away).
@@ -83,42 +80,20 @@ pub(super) fn parse<R: x11rb::x11_utils::TryParse>(reply: Option<Vec<u8>>) -> Op
     reply.and_then(|b| R::try_parse(&b).ok().map(|(r, _)| r))
 }
 
-/// Whether `HELIX_XWM` asks for Helix's window manager: unless it says
-/// `smithay`, it does (the default since #191).
-pub fn helix_asked() -> bool {
-    std::env::var("HELIX_XWM").map_or(true, |v| v != "smithay")
-}
-
-/// Whether Helix's window manager runs Xwayland's windows: the one
-/// `HELIX_XWM` asks for ([`helix_asked`]), unless it failed to start this
-/// session and the other took over ([`fall_back`], #270).
-pub fn helix_selected() -> bool {
-    helix_asked() != FELL_BACK.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// Set once the window manager `HELIX_XWM` asks for has failed to start:
-/// the other runs Xwayland's windows for the rest of the session.
-static FELL_BACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// The chosen window manager failed to start: use the other from now on.
-/// False if that already happened (the other failed too: no more tries).
-pub fn fall_back() -> bool {
-    !FELL_BACK.swap(true, std::sync::atomic::Ordering::Relaxed)
-}
-
-/// The name of the window manager in use, for the log.
-pub fn selected_name() -> &'static str {
-    if helix_selected() { "Helix's X11 window manager" } else { "Smithay's X11 window manager" }
+/// `HELIX_XWM=smithay` chose Smithay's window manager, which is gone
+/// (#191): say so once, at startup.
+pub fn warn_old_choice() {
+    if std::env::var("HELIX_XWM").is_ok_and(|v| v == "smithay") {
+        tracing::warn!("HELIX_XWM=smithay is no longer supported (Smithay's X11 window manager was removed); running Helix's");
+    }
 }
 
 /// Fault injection for tests (#270): with `HELIX_XWM_FAIL_START=1`, the
-/// window manager `HELIX_XWM` asks for (Helix's unless it says
-/// `smithay`) fails to start (Helix's partway
-/// through becoming the window manager, Smithay's before it begins), as
-/// one would on an X server it cannot handle. Debug builds only: release
-/// builds ignore it.
+/// window manager fails to start partway through becoming the window
+/// manager, as it would on an X server it cannot handle. Debug builds
+/// only: release builds ignore it.
 pub fn start_fails_for_test() -> bool {
-    cfg!(debug_assertions) && !FELL_BACK.load(std::sync::atomic::Ordering::Relaxed) && std::env::var("HELIX_XWM_FAIL_START").is_ok_and(|v| v == "1")
+    cfg!(debug_assertions) && std::env::var("HELIX_XWM_FAIL_START").is_ok_and(|v| v == "1")
 }
 
 /// What the window manager asks of the compositor.

@@ -433,9 +433,6 @@ fn coordinates_at_an_xwayland_scale_of_two() {
 /// asking again).
 #[test]
 fn odd_sizes_survive_an_xwayland_scale_of_two() {
-    if common::known_failure(&[common::Xwm::Smithay], "odd X sizes are rounded through logical pixels at a scale of 2 (#233)") {
-        return;
-    }
     if !xwm::xwayland_at_least(24, 1) {
         eprintln!("Xwayland older than 24.1; skipped");
         return;

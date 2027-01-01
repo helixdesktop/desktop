@@ -30,8 +30,7 @@ Commands:
                      then show its properties
   outputs            The monitors
   workspaces         The workspaces
-  info               The compositor: which X11 window manager runs
-                     (Helix's own, or Smithay's with HELIX_XWM=smithay),
+  info               The compositor: whether the X11 window manager runs,
                      Xwayland's display
 
 Options:
@@ -302,9 +301,8 @@ fn windows_text(windows: &Json, info: Option<&Json>) -> String {
 fn info_line(info: &Json) -> String {
     let wm = match info["x11_window_manager"].as_str() {
         Some("helix") => "Helix's own".to_owned(),
-        Some("smithay") => "Smithay's (HELIX_XWM=smithay)".to_owned(),
         Some(other) => other.to_owned(),
-        None => format!("none running (would be {})", if info["x11_window_manager_selected"].as_str() == Some("helix") { "Helix's own" } else { "Smithay's" }),
+        None => "none running".to_owned(),
     };
     let display = info["xwayland_display"].as_str().map(|d| format!(", Xwayland {d}")).unwrap_or_default();
     format!("X11 window manager: {wm}{display}")

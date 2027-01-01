@@ -29,7 +29,7 @@ impl Helix {
             .elements()
             .chain(self.minimized_windows())
             .chain(self.workspaces.parked())
-            .filter(|w| matches!(w.x11_surface(), Some(X11Window::Helix(x)) if !x.is_override_redirect()))
+            .filter(|w| matches!(w.x11_surface(), Some(X11Window(x)) if !x.is_override_redirect()))
             .cloned()
             .collect();
         let desktops: Vec<(Window, u32)> = windows
@@ -44,7 +44,7 @@ impl Helix {
             tracing::debug!(%err, "cannot tell X11 apps about the desktop");
         }
         for (window, n) in desktops {
-            if let Some(X11Window::Helix(x)) = window.x11_surface() {
+            if let Some(X11Window(x)) = window.x11_surface() {
                 let _ = x.set_desktop(n);
             }
         }

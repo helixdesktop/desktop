@@ -5,8 +5,7 @@
 //! before mapping (`_NET_REQUEST_FRAME_EXTENTS`, Qt, GTK and Java) and kept
 //! right afterwards, and `_NET_WM_MOVERESIZE` with the keyboard and cancel.
 //!
-//! Helix's window manager only (`HELIX_XWM=helix`); skipped under
-//! Smithay's. Needs `dbus-daemon` and Xwayland; skipped otherwise.
+//! Needs `dbus-daemon` and Xwayland; skipped otherwise.
 
 mod common;
 
@@ -17,14 +16,6 @@ use common::xwm::{self, until, X};
 /// Helix's title bar height (`helix_comp::frames::TITLE_H`).
 const TITLE_H: u32 = 34;
 
-fn helix() -> bool {
-    if common::xwm_running() != common::Xwm::Helix {
-        eprintln!("Helix's own window manager only (not HELIX_XWM=smithay); skipped");
-        return false;
-    }
-    true
-}
-
 fn root32(x: &X, property: &str) -> Vec<u32> {
     x.get32(x.root, property).unwrap_or_default()
 }
@@ -33,9 +24,6 @@ fn root32(x: &X, property: &str) -> Vec<u32> {
 /// and set, consistently with each other.
 #[test]
 fn the_desktop_is_described_to_apps() {
-    if !helix() {
-        return;
-    }
     let Some(session) = xwm::session() else { return };
     let x = X::new(&session);
     let supported = root32(&x, "_NET_SUPPORTED");
@@ -62,9 +50,6 @@ fn the_desktop_is_described_to_apps() {
 /// (`_GTK_WORKAREAS_D0`), and comes back when the panel goes.
 #[test]
 fn the_work_area_follows_the_panels() {
-    if !helix() {
-        return;
-    }
     let Some(session) = xwm::session() else { return };
     let x = X::new(&session);
     let (w, h) = (u32::from(xwm::SCREEN.0), u32::from(xwm::SCREEN.1));
@@ -83,9 +68,6 @@ fn the_work_area_follows_the_panels() {
 /// window whose Motif hints ask for no decorations.
 #[test]
 fn frame_extents_are_answered_before_mapping() {
-    if !helix() {
-        return;
-    }
     let Some(session) = xwm::session() else { return };
     let x = X::new(&session);
     let framed = x.window();
@@ -104,9 +86,6 @@ fn frame_extents_are_answered_before_mapping() {
 /// ask for no decorations.
 #[test]
 fn frame_extents_follow_fullscreen_and_motif_hints() {
-    if !helix() {
-        return;
-    }
     let Some(session) = xwm::session() else { return };
     let x = X::new(&session);
     let window = x.mapped();
@@ -124,9 +103,6 @@ fn frame_extents_follow_fullscreen_and_motif_hints() {
 /// the arrow keys, and 11 (cancel) ends it, putting it back.
 #[test]
 fn keyboard_move_and_cancel() {
-    if !helix() {
-        return;
-    }
     let Some(mut session) = xwm::session() else { return };
     let x = X::new(&session);
     let window = x.mapped();

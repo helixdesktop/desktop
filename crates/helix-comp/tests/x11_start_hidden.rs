@@ -17,13 +17,11 @@ use std::time::Duration;
 
 use common::record::Recorder;
 use common::xwm::{session_with_shell_settings, until, Shell, X};
-use common::Xwm;
 use helix_test_support::headless::HeadlessSession;
 use x11rb::properties::{WmHints, WmHintsState};
 use x11rb::protocol::xproto::{AtomEnum, Window};
 use x11rb::protocol::Event;
 
-const WHY: &str = "Smithay's window manager ignores the workspace a window asks to start on (#279)";
 
 /// Four static workspaces, so that the numbers don't depend on which are
 /// in use.
@@ -155,9 +153,6 @@ fn a_window_starting_iconic_is_never_normal_or_focused() {
 /// the start, never focused, and never said to be on the active one.
 #[test]
 fn a_window_starting_on_another_workspace_is_never_focused_or_here() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(mut d) = desk("x11-start-elsewhere") else { return };
     until("there are not four workspaces", || d.x.get32(d.x.root, "_NET_NUMBER_OF_DESKTOPS") == Some(vec![4]));
     let record = d.watch();
@@ -176,9 +171,6 @@ fn a_window_starting_on_another_workspace_is_never_focused_or_here() {
 /// that workspace is shown.
 #[test]
 fn a_window_starting_iconic_on_another_workspace_is_minimized_there() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(mut d) = desk("x11-start-iconic-elsewhere") else { return };
     until("there are not four workspaces", || d.x.get32(d.x.root, "_NET_NUMBER_OF_DESKTOPS") == Some(vec![4]));
     let record = d.watch();

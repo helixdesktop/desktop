@@ -6,7 +6,7 @@
 //! - A Wayland app drags onto an X11 window: the X11 app gets XDND and
 //!   the data (files from Files into a Wine or Java app).
 //! - An X11 app drags onto another X11 app's window, still straight
-//!   between them (Smithay's window manager steps aside).
+//!   between them (the window manager steps aside).
 //!
 //! And the drag-and-drop edge cases of `tests/x11_cases.md` (#191):
 //! sources that message from another window, Chromium-style target
@@ -166,10 +166,10 @@ fn an_x11_app_drags_onto_another_x11_window() {
     press_to_drag(&mut session, start);
     glide(&mut session, start, over_target);
 
-    // Smithay's drop proxy covers the screen until the drag is over an
+    // The window manager's drop window covers the screen until the drag is over an
     // X11 window; then the source finds the window itself.
     session.input(&format!("move {} {}", over_target.0 + 2, over_target.1 + 2));
-    expect(&saw, |s| *s == SourceSaw::Target(target_window), "the X11 drag never found the X11 window (only Smithay's drop proxy?)");
+    expect(&saw, |s| *s == SourceSaw::Target(target_window), "the X11 drag never found the X11 window (only the drop window?)");
     expect(&got, |s| matches!(s, TargetSaw::Entered(..)), "the X11 target never got XdndEnter");
     session.input(&format!("move {} {}", over_target.0 + 1, over_target.1 + 1));
     expect(&saw, |s| matches!(s, SourceSaw::Accepted(_)), "the X11 source never heard the X11 target take the drag");
@@ -577,9 +577,6 @@ fn a_drop_the_target_refuses_ends_the_drag_and_a_forged_finish_does_not() {
 /// for good.
 #[test]
 fn a_drop_the_target_never_finishes_ends_after_a_while() {
-    if common::known_failure(&[common::Xwm::Smithay], "a Wayland drop on an X11 window that never finishes waits for it for good (#230)") {
-        return;
-    }
     let Some(mut session) = session() else { return };
     let how = Target { leave_to_test: true, ..Target::default() };
     let (saw, _conn, _window, mut app) = wayland_drop_on_x11(&mut session, how, &[("text/plain;charset=utf-8", DATA)]);
@@ -597,9 +594,6 @@ fn a_drop_the_target_never_finishes_ends_after_a_while() {
 /// finished: the Wayland drag is cancelled at once.
 #[test]
 fn a_drop_whose_target_goes_away_before_finishing_ends() {
-    if common::known_failure(&[common::Xwm::Smithay], "a Wayland drop on an X11 window that goes away before finishing isn't ended (#230)") {
-        return;
-    }
     let Some(mut session) = session() else { return };
     let how = Target { leave_to_test: true, ..Target::default() };
     let (saw, conn, window, mut app) = wayland_drop_on_x11(&mut session, how, &[("text/plain;charset=utf-8", DATA)]);
@@ -749,9 +743,6 @@ fn a_drag_over_x11_when_xwayland_goes_away_ends() {
 /// X11 window, before the window finished: the drag ends.
 #[test]
 fn a_drop_on_x11_when_xwayland_goes_away_ends() {
-    if common::known_failure(&[common::Xwm::Smithay], "a Wayland drop on an X11 window isn't ended when Xwayland goes away before the window finished (as #230)") {
-        return;
-    }
     let Some(mut session) = session() else { return };
     let how = Target { leave_to_test: true, ..Target::default() };
     let (saw, _conn, _window, mut app) = wayland_drop_on_x11(&mut session, how, &[("text/plain;charset=utf-8", DATA)]);

@@ -8,7 +8,7 @@
 //! would on Wayland; once. Other requests only make the window want
 //! attention. The token lasts until the user presses in another app's
 //! window (two minutes at most), not a fixed time (helixdesktop/desktop#327).
-//! Under either window manager (`HELIX_XWM`); the shell is the test.
+//! The shell is the test.
 
 mod common;
 

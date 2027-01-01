@@ -120,9 +120,6 @@ fn signal(pid: u32, signal: &str) {
 /// Xwayland goes on the drag does too.
 #[test]
 fn a_stuck_xwayland_does_not_stop_the_desktop() {
-    if common::known_failure(&[common::Xwm::Smithay], "Smithay's window manager waits for X replies on the compositor's thread (#223)") {
-        return;
-    }
     let Some(mut session) = xwm::session() else { return };
     let Some(xwayland) = xwayland_pid(&session) else { panic!("no Xwayland for {}", session.x_display) };
     let display = PathBuf::from(&session.wayland_display);

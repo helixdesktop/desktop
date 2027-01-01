@@ -7,9 +7,7 @@
 mod common;
 
 use common::xwm::{session, until, X, SCREEN};
-use common::Xwm;
 
-const WHY: &str = "Smithay's window manager drops _NET_WM_STATE messages sent before the window is mapped (#276)";
 
 /// Wait until `window` covers the screen and says it is full screen.
 fn until_full_screen(x: &X, window: u32) {
@@ -21,9 +19,6 @@ fn until_full_screen(x: &X, window: u32) {
 /// screen.
 #[test]
 fn full_screen_asked_by_message_before_mapping() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(session) = session() else { return };
     let x = X::new(&session);
     let window = x.window();
@@ -36,9 +31,6 @@ fn full_screen_asked_by_message_before_mapping() {
 /// maximized.
 #[test]
 fn maximized_asked_by_message_before_mapping() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(session) = session() else { return };
     let x = X::new(&session);
     let window = x.window();
@@ -51,9 +43,6 @@ fn maximized_asked_by_message_before_mapping() {
 /// The property set and a message adding another state: both count.
 #[test]
 fn the_property_and_a_message_before_mapping_both_count() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(session) = session() else { return };
     let x = X::new(&session);
     let window = x.window();
@@ -68,9 +57,6 @@ fn the_property_and_a_message_before_mapping_both_count() {
 /// word, counts.
 #[test]
 fn a_message_before_mapping_removes_a_state_the_property_sets() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(session) = session() else { return };
     let x = X::new(&session);
     let window = x.window();
@@ -88,9 +74,6 @@ fn a_message_before_mapping_removes_a_state_the_property_sets() {
 /// that still counts.
 #[test]
 fn a_frame_extents_request_before_mapping_keeps_the_state_asked_for() {
-    if common::known_failure(&[Xwm::Smithay], WHY) {
-        return;
-    }
     let Some(session) = session() else { return };
     let x = X::new(&session);
     let window = x.window();
