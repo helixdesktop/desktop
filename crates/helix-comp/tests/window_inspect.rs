@@ -406,7 +406,7 @@ fn x11_windows() {
     x.flush();
 
     let info = json(&session, "GetCompositor", None);
-    let wm = if std::env::var("HELIX_XWM").as_deref() == Ok("helix") { "helix" } else { "smithay" };
+    let wm = if std::env::var("HELIX_XWM").as_deref() == Ok("smithay") { "smithay" } else { "helix" };
     assert_eq!(info["x11_window_manager"], wm, "{info:#}");
     assert!(info["xwayland_display"].as_str().is_some_and(|d| d.starts_with(':')));
 

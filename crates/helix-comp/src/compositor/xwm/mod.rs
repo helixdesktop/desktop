@@ -1,6 +1,6 @@
 //! Helix's own X11 window manager for Xwayland (helixdesktop/desktop#191),
-//! chosen with `HELIX_XWM=helix`; Smithay's stays the default until it
-//! does everything.
+//! the default; `HELIX_XWM=smithay` runs Smithay's instead (until it is
+//! removed).
 //!
 //! Written from ICCCM, EWMH and Xwayland's `xwayland_shell_v1` serial
 //! association. It does not reparent: client windows stay children of the
@@ -52,7 +52,7 @@ pub use atoms::Atoms;
 pub use dnd::{DragCmd, XOffer, XSource};
 pub use window::XWin;
 
-/// Which X11 window manager runs: Smithay's (the default) or Helix's.
+/// Which X11 window manager runs: Helix's (the default) or Smithay's.
 /// Replies to requests the window manager sent, waited for on their own
 /// thread: `replies[i]` for the `i`-th request of a [`Xwm::after`] (`None`
 /// for an error, or when Xwayland went away).
@@ -83,11 +83,17 @@ pub(super) fn parse<R: x11rb::x11_utils::TryParse>(reply: Option<Vec<u8>>) -> Op
     reply.and_then(|b| R::try_parse(&b).ok().map(|(r, _)| r))
 }
 
+/// Whether `HELIX_XWM` asks for Helix's window manager: unless it says
+/// `smithay`, it does (the default since #191).
+pub fn helix_asked() -> bool {
+    std::env::var("HELIX_XWM").map_or(true, |v| v != "smithay")
+}
+
 /// Whether Helix's window manager runs Xwayland's windows: the one
-/// `HELIX_XWM` asks for, unless it failed to start this session and the
-/// other took over ([`fall_back`], #270).
+/// `HELIX_XWM` asks for ([`helix_asked`]), unless it failed to start this
+/// session and the other took over ([`fall_back`], #270).
 pub fn helix_selected() -> bool {
-    std::env::var("HELIX_XWM").is_ok_and(|v| v == "helix") != FELL_BACK.load(std::sync::atomic::Ordering::Relaxed)
+    helix_asked() != FELL_BACK.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Set once the window manager `HELIX_XWM` asks for has failed to start:
@@ -106,7 +112,8 @@ pub fn selected_name() -> &'static str {
 }
 
 /// Fault injection for tests (#270): with `HELIX_XWM_FAIL_START=1`, the
-/// window manager `HELIX_XWM` asks for fails to start (Helix's partway
+/// window manager `HELIX_XWM` asks for (Helix's unless it says
+/// `smithay`) fails to start (Helix's partway
 /// through becoming the window manager, Smithay's before it begins), as
 /// one would on an X server it cannot handle. Debug builds only: release
 /// builds ignore it.

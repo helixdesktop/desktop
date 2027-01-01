@@ -9,8 +9,8 @@ pub mod record;
 pub mod xdnd;
 pub mod xwm;
 
-/// The X11 window manager the compositor under test runs
-/// (`HELIX_XWM=helix` for Helix's own, helixdesktop/desktop#191).
+/// The X11 window manager the compositor under test runs: Helix's own
+/// unless `HELIX_XWM=smithay` (helixdesktop/desktop#191).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Xwm {
     Smithay,
@@ -18,7 +18,7 @@ pub enum Xwm {
 }
 
 pub fn xwm_running() -> Xwm {
-    if std::env::var("HELIX_XWM").is_ok_and(|v| v == "helix") { Xwm::Helix } else { Xwm::Smithay }
+    if std::env::var("HELIX_XWM").is_ok_and(|v| v == "smithay") { Xwm::Smithay } else { Xwm::Helix }
 }
 
 /// Whether `session` has no Xwayland, so an X11 test is skipped; with
