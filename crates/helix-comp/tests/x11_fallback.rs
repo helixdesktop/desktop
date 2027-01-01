@@ -25,11 +25,15 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
 fn wayland_apps_run_when_the_window_manager_fails_to_start() {
     let comp = std::path::PathBuf::from(env!("CARGO_BIN_EXE_helix-comp"));
     let env = vec![("HELIX_XWM_FAIL_START".to_owned(), "1".to_owned())];
-    let Some(session) = HeadlessSession::start(Options { comp: &comp, shell: None, size: (1280, 720), settings: "", env }) else { return };
-    if !session.wait_for_log("Xwayland", Duration::from_secs(10)) {
+    // Without Xwayland installed there is no window manager to fail; the
+    // X11 jobs (HELIX_REQUIRE_X11=1) have it.
+    let installed = std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("Xwayland").is_file()));
+    if !installed {
+        assert!(!std::env::var("HELIX_REQUIRE_X11").is_ok_and(|v| v == "1"), "no Xwayland, and HELIX_REQUIRE_X11=1");
         eprintln!("no Xwayland in this environment; skipped");
         return;
     }
+    let Some(session) = HeadlessSession::start(Options { comp: &comp, shell: None, size: (1280, 720), settings: "", env }) else { return };
 
     // The log says why, once.
     assert!(session.wait_for_log("cannot manage Xwayland windows; X11 apps will not run", Duration::from_secs(10)), "no failure in the log:\n{}", session.log());
