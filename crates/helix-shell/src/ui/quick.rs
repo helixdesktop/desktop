@@ -219,7 +219,7 @@ impl Ui {
                 }
             }
         }
-        gio::Settings::sync();
+        crate::gsettings::sync();
     }
 
     /// Open quick settings (focusing its first control when `opened` by

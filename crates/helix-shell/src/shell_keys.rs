@@ -75,7 +75,7 @@ pub fn run_a11y_key(key: A11yKey) {
             let _ = apps.set_boolean("screen-magnifier-enabled", enabled);
         }
     }
-    gio::Settings::sync();
+    crate::gsettings::sync();
 }
 
 /// The new `mag-factor` and `screen-magnifier-enabled` for a zoom key:

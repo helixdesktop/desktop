@@ -681,7 +681,7 @@ impl AgentAccess {
                         ok &= s.set("picture-options", fit.clone());
                     }
                 }
-                gio::Settings::sync();
+                crate::gsettings::sync();
                 if ok { Ok(()) } else { Err(unavailable("the background")) }
             }
             Setting::Accent => {
@@ -689,7 +689,7 @@ impl AgentAccess {
                 if !helix_settings::Schema::open(INTERFACE).set("accent-color", name.clone()) {
                     return Err(unavailable("the accent color"));
                 }
-                gio::Settings::sync();
+                crate::gsettings::sync();
                 Ok(())
             }
             Setting::PowerMode => {
@@ -733,7 +733,7 @@ impl AgentAccess {
                 if !schema.set("favorite-apps", list) {
                     return Err(unavailable("the dock's favorites"));
                 }
-                gio::Settings::sync();
+                crate::gsettings::sync();
                 Ok(())
             }
         }
@@ -748,7 +748,7 @@ impl AgentAccess {
                 if !done {
                     return Err(unavailable());
                 }
-                gio::Settings::sync();
+                crate::gsettings::sync();
             }
             Toggle::DoNotDisturb => {
                 if !helix_settings::Schema::open(NOTIFICATIONS).has("show-banners") {

@@ -165,7 +165,7 @@ pub fn text(key: TextKey) {
             }
         }
     }
-    gio::Settings::sync();
+    crate::gsettings::sync();
 }
 
 /// Turn the touchpad on or off; the OSD to show.
@@ -177,7 +177,7 @@ pub fn touchpad(key: Toggle) -> Option<Osd> {
         Toggle::Flip => s.string("send-events") != "enabled",
     };
     let _ = s.set_string("send-events", if on { "enabled" } else { "disabled" });
-    gio::Settings::sync();
+    crate::gsettings::sync();
     Some(Osd {
         icon: Some(if on { "input-touchpad-symbolic" } else { "touchpad-disabled-symbolic" }.into()),
         label: Some(if on { tr("Touchpad On") } else { tr("Touchpad Off") }.into()),
@@ -199,7 +199,7 @@ pub fn orientation_locked() -> bool {
 pub fn toggle_orientation_lock() {
     if let Some(s) = settings_with(TOUCHSCREEN, "orientation-lock") {
         let _ = s.set_boolean("orientation-lock", !s.boolean("orientation-lock"));
-        gio::Settings::sync();
+        crate::gsettings::sync();
     }
 }
 

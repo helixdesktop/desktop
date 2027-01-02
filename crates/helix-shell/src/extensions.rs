@@ -186,7 +186,7 @@ fn store(enabled: &[String], disabled: &[String]) -> bool {
     if has(&s, "disabled-extensions") {
         ok &= s.set_strv("disabled-extensions", refs(disabled).as_slice()).is_ok();
     }
-    gio::Settings::sync();
+    crate::gsettings::sync();
     ok
 }
 
@@ -303,7 +303,7 @@ impl Extensions {
     async fn set_user_extensions_enabled(&mut self, on: bool, #[zbus(signal_emitter)] emitter: SignalEmitter<'_>) {
         if let Some(s) = settings().filter(|s| has(s, "disable-user-extensions")) {
             let _ = s.set_boolean("disable-user-extensions", !on);
-            gio::Settings::sync();
+            crate::gsettings::sync();
         }
         let keys = keys();
         for ext in scan(&user_root(), &system_roots()).values().filter(|e| e.kind == kind::PER_USER) {

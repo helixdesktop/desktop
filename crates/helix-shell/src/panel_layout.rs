@@ -417,7 +417,7 @@ pub fn write(keys: &Keys) {
     for (key, ids) in [("panel-left", &keys.left), ("panel-center", &keys.center), ("panel-right", &keys.right), ("quick-settings", &keys.quick)] {
         s.set(key, ids.clone());
     }
-    gio::Settings::sync();
+    crate::gsettings::sync();
 }
 
 /// Send the layout to the UI now and whenever the keys change.

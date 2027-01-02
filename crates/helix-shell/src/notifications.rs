@@ -1140,7 +1140,7 @@ pub fn set_do_not_disturb(on: bool) {
     if let Err(err) = settings.set_boolean("show-banners", !on) {
         tracing::warn!(%err, "cannot change show-banners");
     }
-    gio::Settings::sync();
+    crate::gsettings::sync();
 }
 
 /// Follow `org.gnome.desktop.notifications show-banners` (do not disturb).

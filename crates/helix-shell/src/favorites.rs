@@ -76,7 +76,7 @@ pub fn set_favorites(list: &[String]) {
     let Some(s) = settings(SHELL).filter(|s| s.settings_schema().is_some_and(|x| x.has_key("favorite-apps"))) else { return };
     let refs: Vec<&str> = list.iter().map(String::as_str).collect();
     let _ = s.set_strv("favorite-apps", refs.as_slice());
-    gio::Settings::sync();
+    crate::gsettings::sync();
 }
 
 /// Add `id` to the favorites, or remove it; true when it is one now.
@@ -92,7 +92,7 @@ pub fn toggle_favorite(id: &str) -> bool {
     };
     let refs: Vec<&str> = list.iter().map(String::as_str).collect();
     let _ = s.set_strv("favorite-apps", refs.as_slice());
-    gio::Settings::sync();
+    crate::gsettings::sync();
     now
 }
 
@@ -158,7 +158,7 @@ pub fn create_folder(name: &str, apps: &[String]) -> Option<String> {
     children.push(id.clone());
     let refs: Vec<&str> = children.iter().map(String::as_str).collect();
     let _ = parent.set_strv("folder-children", refs.as_slice());
-    gio::Settings::sync();
+    crate::gsettings::sync();
     Some(id)
 }
 
@@ -175,7 +175,7 @@ pub fn add_to_folder(id: &str, app: &str) {
     let _ = s.set_strv("apps", refs.as_slice());
     let refs: Vec<&str> = excluded.iter().map(String::as_str).collect();
     let _ = s.set_strv("excluded-apps", refs.as_slice());
-    gio::Settings::sync();
+    crate::gsettings::sync();
 }
 
 /// Take app `app` out of folder `id` (excluded when the folder's categories
@@ -199,7 +199,7 @@ pub fn remove_from_folder(id: &str, app: &str, left: usize) {
         let refs: Vec<&str> = excluded.iter().map(String::as_str).collect();
         let _ = s.set_strv("excluded-apps", refs.as_slice());
     }
-    gio::Settings::sync();
+    crate::gsettings::sync();
 }
 
 /// Rename folder `id`.
@@ -207,7 +207,7 @@ pub fn rename_folder(id: &str, name: &str) {
     if let Some(s) = folder_settings(id) {
         let _ = s.set_string("name", name);
         let _ = s.set_boolean("translate", false);
-        gio::Settings::sync();
+        crate::gsettings::sync();
     }
 }
 
@@ -223,7 +223,7 @@ pub fn delete_folder(id: &str) {
             s.reset(key);
         }
     }
-    gio::Settings::sync();
+    crate::gsettings::sync();
 }
 
 /// A name for a folder made of `a` and `b`: a category they share (the
