@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="helix_keybindings_v1">
   <copyright>
-    SPDX-License-Identifier: CC0-1.0
+    SPDX-License-Identifier: Unlicense OR 0BSD OR Apache-2.0
   </copyright>
 
   <description summary="global key bindings for the Helix shell">

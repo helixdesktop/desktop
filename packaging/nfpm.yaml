@@ -13,7 +13,7 @@ priority: optional
 maintainer: Daniel Krainas
 vendor: Helix
 homepage: https://helixdesktop.org
-license: CC0-1.0
+license: Unlicense OR 0BSD OR Apache-2.0
 description: |-
   Helix desktop session
   A Wayland desktop written in Rust that is compatible with GNOME 51:
@@ -107,8 +107,14 @@ contents:
     dst: /usr/share/glib-2.0/schemas/org.helixdesktop.agent-access.gschema.xml
   - src: ./stage/usr/share/doc/helix-desktop/README.md
     dst: /usr/share/doc/helix-desktop/README.md
-  - src: ./stage/usr/share/licenses/helix-desktop/LICENSE
-    dst: /usr/share/licenses/helix-desktop/LICENSE
+  - src: ./stage/usr/share/licenses/helix-desktop/UNLICENSE
+    dst: /usr/share/licenses/helix-desktop/UNLICENSE
+  - src: ./stage/usr/share/licenses/helix-desktop/LICENSE-0BSD
+    dst: /usr/share/licenses/helix-desktop/LICENSE-0BSD
+  - src: ./stage/usr/share/licenses/helix-desktop/LICENSE-APACHE
+    dst: /usr/share/licenses/helix-desktop/LICENSE-APACHE
+  - src: ./stage/usr/share/licenses/helix-desktop/COPYING
+    dst: /usr/share/licenses/helix-desktop/COPYING
   - src: ./stage/etc/xdg/helix/session.toml
     dst: /etc/xdg/helix/session.toml
     type: config|noreplace

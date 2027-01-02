@@ -266,7 +266,7 @@ def main():
     with open(out_path, "w", encoding="utf-8") as o:
         o.write(
             '# Translations of the Helix desktop (shell, portals, session, greeter).\n'
-            '# This file is distributed under the same license as helix-desktop (CC0-1.0).\n'
+            '# This file is distributed under the same license as helix-desktop (Unlicense OR 0BSD OR Apache-2.0).\n'
             '#\n'
             '#, fuzzy\n'
             'msgid ""\nmsgstr ""\n'

@@ -89,5 +89,7 @@ install -Dm644 "$root/greeter/greetd-helix-greeter.toml" "$dest/etc/greetd/helix
 install -Dm644 "$root/greeter/greetd.service-helix-greeter.conf" "$dest/usr/lib/systemd/system/greetd.service.d/helix-greeter.conf"
 install -Dm644 "$root/greeter/README" "$dest/usr/share/doc/helix-greeter/README"
 install -Dm644 "$root/greeter/greeter.toml.example" "$dest/usr/share/doc/helix-greeter/greeter.toml.example"
-install -Dm644 "$root/LICENSE" "$dest/usr/share/licenses/helix-desktop/LICENSE"
+for f in UNLICENSE LICENSE-0BSD LICENSE-APACHE COPYING; do
+    install -Dm644 "$root/$f" "$dest/usr/share/licenses/helix-desktop/$f"
+done
 install -Dm644 "$root/README.md" "$dest/usr/share/doc/helix-desktop/README.md"
