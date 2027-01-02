@@ -81,7 +81,7 @@ pub fn set(index: usize, on: bool) {
     if let Err(err) = result {
         tracing::warn!(%err, key = s.key, "cannot change an accessibility setting");
     }
-    gio::Settings::sync();
+    crate::gsettings::sync();
 }
 
 #[cfg(test)]

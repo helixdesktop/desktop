@@ -117,7 +117,7 @@ pub async fn follow(system: Connection) {
                     }
                     if let Some(s) = settings(crate::night_light::SCHEMA, "night-light-last-coordinates") {
                         let _ = s.set_value("night-light-last-coordinates", &(lat, lon).to_variant());
-                        gio::Settings::sync();
+                        crate::gsettings::sync();
                     }
                 };
                 if let Err(err) = track(&system, level, store, stop).await {

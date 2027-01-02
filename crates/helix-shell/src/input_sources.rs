@@ -178,7 +178,7 @@ pub fn activate(chosen: &Source) {
         tracing::warn!(%err, "cannot switch input source");
         return;
     }
-    gio::Settings::sync();
+    crate::gsettings::sync();
     tracing::info!(source = %chosen.1, "input source switched");
 }
 

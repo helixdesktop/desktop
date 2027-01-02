@@ -26,6 +26,7 @@ pub mod extra_keys;
 pub mod favorites;
 pub mod file_chooser;
 pub mod font;
+pub mod gsettings;
 pub mod geoclue_agent;
 pub mod heap;
 pub mod housekeeping;

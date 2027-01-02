@@ -43,7 +43,7 @@ pub fn set_order(order: Order) -> bool {
             s.reset(KEY);
         }
     }
-    gio::Settings::sync();
+    crate::gsettings::sync();
     done
 }
 
@@ -141,7 +141,7 @@ pub fn write(pages: &Pages) {
     let s = helix_settings::Settings::new(SHELL);
     if s.settings_schema().is_some_and(|x| x.has_key(KEY)) {
         let _ = s.set_value(KEY, &to_variant(pages));
-        gio::Settings::sync();
+        crate::gsettings::sync();
     }
 }
 

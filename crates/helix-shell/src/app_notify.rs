@@ -53,7 +53,7 @@ pub fn policy(app_id: &str) -> AppPolicy {
         next.push(&name);
         let _ = parent.set_strv("application-children", next.as_slice());
         let _ = settings.set_string("application-id", &format!("{app_id}.desktop"));
-        gio::Settings::sync();
+        crate::gsettings::sync();
         tracing::info!(app_id, child = name, "new notifying app");
     }
     AppPolicy {

@@ -118,7 +118,7 @@ impl Keys {
         s.set("approved", self.approved.clone());
         s.set("placed", self.placed.clone());
         s.set("command-keys", self.command_keys.clone());
-        gio::Settings::sync();
+        crate::gsettings::sync();
     }
 
     /// Whether `found` is turned on.
