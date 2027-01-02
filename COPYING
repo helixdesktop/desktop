@@ -1,0 +1,12 @@
+Helix is dedicated to the public domain under the Unlicense (see UNLICENSE).
+
+Where that dedication is not recognized, or if you prefer, you may instead
+use Helix under either of these licenses, at your choice:
+
+  - the BSD Zero Clause License (see LICENSE-0BSD)
+  - the Apache License, Version 2.0 (see LICENSE-APACHE)
+
+SPDX-License-Identifier: Unlicense OR 0BSD OR Apache-2.0
+
+Releases up to and including 0.9.0 were dedicated to the public domain
+under CC0-1.0, and remain available under those terms.

@@ -16,7 +16,7 @@ priority: optional
 maintainer: Daniel Krainas
 vendor: Helix
 homepage: https://helixdesktop.org
-license: CC0-1.0
+license: Unlicense OR 0BSD OR Apache-2.0
 description: |-
   Helix desktop session with everything it works with
   Installs the Helix desktop (helix-desktop) and Helix's applications

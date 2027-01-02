@@ -65,7 +65,7 @@ Known gaps are tracked as
 
 - **GNOME version**: 51
 - **Language**: Rust
-- **License**: CC0-1.0
+- **License**: Unlicense OR 0BSD OR Apache-2.0 (public domain under the Unlicense, or 0BSD or Apache-2.0 at your choice; see COPYING)
 
 ## Compatibility goals (v0)
 

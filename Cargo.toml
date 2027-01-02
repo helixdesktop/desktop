@@ -22,7 +22,7 @@ resolver = "2"
 [workspace.package]
 version = "0.9.0"
 edition = "2021"
-license = "CC0-1.0"
+license = "Unlicense OR 0BSD OR Apache-2.0"
 authors = ["Daniel Krainas"]
 repository = "https://github.com/helixdesktop/desktop"
 

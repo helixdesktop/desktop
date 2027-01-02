@@ -1,5 +1,5 @@
 # Translations of the Helix desktop (shell, portals, session, greeter).
-# This file is distributed under the same license as helix-desktop (CC0-1.0).
+# This file is distributed under the same license as helix-desktop (Unlicense OR 0BSD OR Apache-2.0).
 #
 #, fuzzy
 msgid ""
